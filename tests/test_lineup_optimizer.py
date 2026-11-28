@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from bucco.models import lineup_optimizer as lo
 from bucco.models.depth_chart import POSITION_ADJ_RUNS, SLOT_PA
 from bucco.models.lineup_optimizer import (
     POSITIONS,
@@ -211,3 +212,50 @@ def test_a_small_projection_holds_a_good_hitter_back_only_on_the_relative_curve(
     relative = optimize_team(team, REP, RPW, relative=True, fatigue=RELATIVE_FATIGUE_RUNS)
     assert his_pa(absolute) > 300
     assert his_pa(relative) < 150
+
+
+def _capped_team(bench_rate: float):
+    """Nine starters, one per position, each capped at 500 PA, and a bench bat who can play
+    1B or DH, capped at 50 PA, hitting bench_rate runs per PA against average."""
+    rows = []
+    for i, q in enumerate(lo.POSITIONS):
+        rows.append({"mlbam_id": i, "player_name": f"s{i}", "proj_pa": 500.0, "o_rate": 0.01,
+                     "pa_cap": 500.0,
+                     **{f"def_{p}": (0.0 if p == q else np.nan) for p in lo.POSITIONS}})
+    rows.append({"mlbam_id": 99, "player_name": "bench", "proj_pa": 50.0, "o_rate": bench_rate,
+                 "pa_cap": 50.0, **{f"def_{p}": np.nan for p in lo.POSITIONS},
+                 "def_1B": -12.5, "def_DH": -17.5})
+    return pd.DataFrame(rows)
+
+
+def test_roster_fill_gives_replacement_pa_to_a_bench_bat_about_as_good():
+    rep = 0.03                                   # 21 runs per 700 PA
+    team = _capped_team(bench_rate=-0.006)       # 1B: -4.2 + 21 - 12.5 = +4.3 runs per 700
+    plain = lo.optimize_team(team, rep, 10.0, relative=True, fatigue=0.0075)
+    filled = lo.optimize_team(team, rep, 10.0, relative=True, fatigue=0.0075, roster_fill=5.0)
+    pa = lambda a, i: a.loc[a["mlbam_id"] == i, "pa"].sum()
+    assert pa(plain, 99) == pytest.approx(50.0)
+    assert pa(filled, 99) > 100.0                # takes some of the open time
+    assert pa(filled, -1) < pa(plain, -1)
+    for i in range(9):                           # starters keep exactly their PA
+        assert pa(filled, i) == pytest.approx(pa(plain, i))
+    assert filled["pa"].sum() == pytest.approx(plain["pa"].sum())
+
+
+def test_roster_fill_leaves_replacement_level_when_the_bench_is_much_worse():
+    team = _capped_team(bench_rate=-0.05)        # far below replacement anywhere
+    filled = lo.optimize_team(team, 0.03, 10.0, relative=True, fatigue=0.0075, roster_fill=5.0)
+    assert filled.loc[filled["mlbam_id"] == 99, "pa"].sum() == pytest.approx(0.0, abs=1e-6)
+
+
+def test_roster_fill_respects_the_hard_limit():
+    team = _capped_team(bench_rate=0.0).assign(pa_hard=lambda d: np.where(d["mlbam_id"] == 99,
+                                                                          80.0, 700.0))
+    filled = lo.optimize_team(team, 0.03, 10.0, relative=True, fatigue=0.0075, roster_fill=5.0)
+    assert filled.loc[filled["mlbam_id"] == 99, "pa"].sum() <= 80.0 + 1e-6
+
+
+def test_dh_credit_grows_with_age_past_the_start():
+    assert lo.dh_credit([25, lo.DH_AGE_START, lo.DH_AGE_START + 4], 1.5).tolist() == [0, 0, 6.0]
+    inputs, opts = lo.split_options({"dh_age": 1.0, "relative": True})
+    assert inputs == {"dh_age": 1.0} and opts == {"relative": True}

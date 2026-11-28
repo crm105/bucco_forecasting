@@ -19,11 +19,24 @@ Value of player i at position q, in runs, for x PA in total and x_q of them at q
   move (`SwitchMatrix`, scripts/fit_position_switch.py), minus a selection penalty at positions
   he has not played (see `defense_at`); catchers moving off catcher keep none of their catching
   value;
-  - at DH: the DH adjustment (-17.5), with no fielding;
+  - at DH: the DH adjustment (-17.5), with no fielding, plus `dh_age` runs per 700 PA for
+    each year of age past DH_AGE_START (teams rest aging regulars at DH: from 2022 to 2026 the
+    share of games at DH rose from 7% at 28 and under to 17% at 31-34 and 43% at 37 and over;
+    see `dh_credit`);
   - at catcher: only players who caught.
 
 A batter row may carry `pa_cap`: the most PA he can get (for example a playing-time model's
 expected PA, so that time he is expected to miss goes to his backups); missing means MAX_PA.
+
+`roster_fill` (runs per 700 PA): after the lineup is set, PA still left to replacement level go
+to the team's part-time players (projected for under FILL_PART_TIME PA, or rows with `fill_ok`),
+past their pa_cap and up to `pa_hard` (default MAX_PA; for example what time on the injured list
+leaves him), as long as each is worth more than replacement level minus roster_fill: the team's
+own bench rather than an unknown call-up. Filled-in PA are valued at his projected rate on the
+600-PA fatigue curve (FATIGUE_RUNS) from his PA so far, not on the relative curve, whose anchor
+for a bench player is his role rather than his stamina; his own PA keep their value. Regulars keep their caps, which
+carry their own risk of injury or losing the job. Done as a second step, so no one's PA within
+his cap are taken (`_fill_from_roster`).
 
 WAR = runs / `runs_per_win`. The fatigue curve is cut into SEGMENT_PA steps, so the problem is an
 exact linear program (the curve is concave, so the steps fill in order).
@@ -62,6 +75,15 @@ NAMED_ADJ = {"C": 12.5, "SS": 7.5, "MID": 2.5, "COR": -7.5, "1B": -12.5, "DH": -
 # 700 PA, plus a share of any rise in difficulty (the fitted difficulty, in fielding runs).
 SELECTION_BASE = 2.0
 SELECTION_UP = 0.5
+FILL_PART_TIME = 300.0   # roster_fill: players projected for fewer PA than this can fill in
+DH_AGE_START = 29.0      # DH credit for age starts past this age (see dh_credit)
+# fitted so the optimizer's share of PA at DH by age matched 2022-2026 (squared error over age
+# groups 0.004, against 0.147 with none; 1.0 overshot from 35 on)
+DH_AGE_CREDIT = 0.5
+# runs per 700 PA: a bench player this close to replacement fills in (roster_fill). Tried in
+# marcel_ml_il_sim and left out: it also gave the bench the PA call-ups really get (hitter PA
+# RMSE 81.4 to 93.8, wins 9.38 to 9.44)
+ROSTER_FILL = 5.0
 # Cap the fielding change of a move at the positional-adjustment gap, so moving up the spectrum
 # never adds defensive value. Statcast OAA rates 2B/3B/SS at a third to a half of the difficulty
 # the adjustments give them (relative to 1B and the outfield corners), which on its own lets any
@@ -221,16 +243,30 @@ def offense_segments(o_rate: float, proj_pa: float, fatigue: float = FATIGUE_RUN
     return np.diff(total) / step
 
 
+INPUT_OPTIONS = ("dh_age",)      # optimizer settings used in building player inputs
+
+
+def split_options(options: Mapping | None) -> tuple[dict, dict]:
+    """(player_inputs settings, optimize_team settings) of one dict of optimizer settings."""
+    options = dict(options or {})
+    return ({k: options.pop(k) for k in INPUT_OPTIONS if k in options}, options)
+
+
+def dh_credit(age, per_year: float) -> np.ndarray:
+    """Runs per 700 PA added at DH for age: per_year for each year past DH_AGE_START."""
+    return per_year * np.maximum(np.asarray(age, dtype=float) - DH_AGE_START, 0.0)
+
+
 def player_inputs(batters: pd.DataFrame, positions: pd.DataFrame,
                   switch: SwitchMatrix | None = None, selection_base: float = SELECTION_BASE,
-                  selection_up: float = SELECTION_UP) -> pd.DataFrame:
+                  selection_up: float = SELECTION_UP, dh_age: float = 0.0) -> pd.DataFrame:
     """Per-player inputs: o_rate (Off per PA), proj_pa, natives, and def700 by position.
 
     batters: one season's projections with mlbam_id, team_id, player_name, plate_appearances,
     off_runs, def_runs, fld_runs (may be null; used only for players with no MLB games), war;
     optionally pa_cap (see the module notes). positions: last season's games by position (season, mlbam_id, position, games), as in the
     player_position_games mart. switch: the fitted position-switch matrix (default: the saved fit).
-    """
+    dh_age: DH credit per year of age (`dh_credit`; needs an age column)."""
     switch = switch or load_switch_matrix()
     games = {pid: dict(zip(g["position"], g["games"], strict=True))
              for pid, g in positions.groupby("mlbam_id")}
@@ -257,6 +293,9 @@ def player_inputs(batters: pd.DataFrame, positions: pd.DataFrame,
     for q in POSITIONS:
         if f"def_{q}" not in out:
             out[f"def_{q}"] = np.nan
+    if dh_age and len(out):
+        age = batters.drop_duplicates("mlbam_id").set_index("mlbam_id")["age"]
+        out["def_DH"] = out["def_DH"] + dh_credit(out["mlbam_id"].map(age).fillna(0.0), dh_age)
     return out
 
 
@@ -273,9 +312,11 @@ def optimize_team(players: pd.DataFrame, rep_runs: float, runs_per_win: float,
                   slot_pa: Mapping[str, float] = SLOT_PA, fatigue: float = FATIGUE_RUNS,
                   max_pa: float = MAX_PA, step: float = SEGMENT_PA,
                   power: float = FATIGUE_POWER, rest_bonus: float = REST_BONUS,
-                  reserve_pa: float = RESERVE_PA, relative: bool = False) -> pd.DataFrame:
+                  reserve_pa: float = RESERVE_PA, relative: bool = False,
+                  roster_fill: float | None = None) -> pd.DataFrame:
     """Best PA by player and position for one team. Returns one row per player-position with PA
-    and WAR (replacement-level PA appear with mlbam_id = -1 and 0 WAR).
+    and WAR (replacement-level PA appear with mlbam_id = -1 and 0 WAR). roster_fill: see the
+    module notes.
 
     reserve_pa: PA held back for players who join during the season, split over positions in
     proportion to their PA and given to replacement level (mlbam_id -2) before optimizing."""
@@ -337,14 +378,20 @@ def optimize_team(players: pd.DataFrame, rep_runs: float, runs_per_win: float,
             rows.append({"mlbam_id": -2, "player_name": "in-season additions", "position": q,
                          "pa": reserve[q]})
     alloc = pd.DataFrame(rows, columns=["mlbam_id", "player_name", "position", "pa"])
+    if roster_fill is not None:
+        alloc = _fill_from_roster(players, alloc, rep_runs, roster_fill, fatigue, max_pa, step,
+                                  power, rest_bonus, relative)
     # WAR: each player's offense on his total PA (with fatigue), defense and replacement credit
     # by position; replacement-level rows are 0.
     by_id = players.set_index("mlbam_id")
-    total = alloc[alloc["mlbam_id"] >= 0].groupby("mlbam_id")["pa"].sum()
+    fill = alloc["fill_runs"].notna() if "fill_runs" in alloc else pd.Series(False, alloc.index)
+    total = alloc[(alloc["mlbam_id"] >= 0) & ~fill].groupby("mlbam_id")["pa"].sum()
 
     def runs(row):
         if row.mlbam_id < 0:
             return 0.0
+        if pd.notna(getattr(row, "fill_runs", np.nan)):
+            return row.fill_runs
         p = by_id.loc[row.mlbam_id]
         x_all = total[row.mlbam_id]
         rate = offense_rate(p["o_rate"], p["proj_pa"], x_all, fatigue, power, rest_bonus,
@@ -352,7 +399,89 @@ def optimize_team(players: pd.DataFrame, rep_runs: float, runs_per_win: float,
         return row.pa * (rate + rep_runs + p[f"def_{row.position}"] / 700.0)
 
     alloc["war"] = alloc.apply(runs, axis=1) / runs_per_win if len(alloc) else []
-    return alloc
+    alloc = alloc.drop(columns="fill_runs", errors="ignore")
+    return (alloc.groupby(["mlbam_id", "player_name", "position"], as_index=False, sort=False)
+            [["pa", "war"]].sum())
+
+
+def _fill_from_roster(players: pd.DataFrame, alloc: pd.DataFrame, rep_runs: float,
+                      tolerance: float, fatigue: float, max_pa: float, step: float, power: float,
+                      rest_bonus: float, relative: bool) -> pd.DataFrame:
+    """`alloc` with its replacement-level PA (mlbam_id -1) given, where it pays, to the team's
+    part-time players (see the module notes): each can add PA from his current total up to pa_hard (default max_pa), each extra
+    PA worth his fatigue-curve rate plus replacement credit and defense at the position, and is
+    used if that beats replacement level minus `tolerance` runs per 700 PA."""
+    open_pa = alloc[alloc["mlbam_id"] == -1].groupby("position")["pa"].sum()
+    open_pa = open_pa[open_pa > 1e-6]
+    if open_pa.empty:
+        return alloc
+    total = alloc[alloc["mlbam_id"] >= 0].groupby("mlbam_id")["pa"].sum()
+    hard = players["pa_hard"] if "pa_hard" in players else pd.Series(max_pa, players.index)
+    ok = (players["fill_ok"].astype(bool) if "fill_ok" in players
+          else players["proj_pa"] < FILL_PART_TIME)
+    slots = list(open_pa.index)
+    cand, segs = [], []
+    for i in range(len(players)):
+        p = players.loc[i]
+        start = float(total.get(p["mlbam_id"], 0.0))
+        top = min(float(hard.iloc[i]) if pd.notna(hard.iloc[i]) else max_pa, max_pa)
+        qs = [q for q in slots if pd.notna(p[f"def_{q}"])]
+        if not ok.iloc[i] or top - start < 1.0 or not qs:
+            continue
+        edges = np.unique(np.minimum(np.arange(start, top + step, step), top))
+        mids = (edges[:-1] + edges[1:]) / 2
+        rate = offense_rate(p["o_rate"], start, mids, FATIGUE_RUNS, power, rest_bonus, False)
+        cand.append((i, qs))
+        segs.append((rate, np.diff(edges)))
+    if not cand:
+        return alloc
+    x_index = [(c, q) for c, (_, qs) in enumerate(cand) for q in qs]
+    ns = sum(len(v) for v, _ in segs)
+    nx, nr = len(x_index), len(slots)
+    cost = np.zeros(nx + ns + nr)
+    for j, (c, q) in enumerate(x_index):
+        cost[j] = -(players.loc[cand[c][0], f"def_{q}"] / 700.0 + rep_runs)
+    seg_start, pos = [], nx
+    for v, _ in segs:
+        seg_start.append(pos)
+        cost[pos:pos + len(v)] = -v
+        pos += len(v)
+    cost[nx + ns:] = tolerance / 700.0           # replacement level counts tolerance below 0
+    a_eq, b_eq = [], []
+    for s, q in enumerate(slots):
+        row = np.zeros(nx + ns + nr)
+        row[[j for j, (_, qq) in enumerate(x_index) if qq == q]] = 1.0
+        row[nx + ns + s] = 1.0
+        a_eq.append(row)
+        b_eq.append(float(open_pa[q]))
+    for c in range(len(cand)):
+        row = np.zeros(nx + ns + nr)
+        row[[j for j, (cc, _) in enumerate(x_index) if cc == c]] = 1.0
+        row[seg_start[c]:seg_start[c] + len(segs[c][0])] = -1.0
+        a_eq.append(row)
+        b_eq.append(0.0)
+    bounds = ([(0, None)] * nx + [(0, float(w)) for _, ws in segs for w in ws]
+              + [(0, None)] * nr)
+    res = linprog(cost, A_eq=np.array(a_eq), b_eq=np.array(b_eq), bounds=bounds, method="highs")
+    if not res.success:
+        raise RuntimeError(f"roster fill failed: {res.message}")
+    extra = []
+    for c, (i, _) in enumerate(cand):
+        filled = [(j, q) for j, (cc, q) in enumerate(x_index) if cc == c and res.x[j] > 1e-6]
+        if not filled:
+            continue
+        v, _ = segs[c]
+        bat = float(res.x[seg_start[c]:seg_start[c] + len(v)] @ v)   # batting runs of the fill
+        n_fill = sum(res.x[j] for j, _ in filled)
+        for j, q in filled:
+            extra.append({"mlbam_id": players.loc[i, "mlbam_id"],
+                          "player_name": players.loc[i, "player_name"], "position": q,
+                          "pa": res.x[j], "fill_runs": bat * res.x[j] / n_fill
+                          + res.x[j] * (rep_runs + players.loc[i, f"def_{q}"] / 700.0)})
+    left = [{"mlbam_id": -1, "player_name": "replacement level", "position": q,
+             "pa": res.x[nx + ns + s]} for s, q in enumerate(slots) if res.x[nx + ns + s] > 1e-6]
+    keep = alloc[alloc["mlbam_id"] != -1]
+    return pd.concat([keep, pd.DataFrame(extra + left)], ignore_index=True)
 
 
 def optimize_league(batters: pd.DataFrame, positions: pd.DataFrame,
@@ -361,22 +490,24 @@ def optimize_league(batters: pd.DataFrame, positions: pd.DataFrame,
                     switch: SwitchMatrix | None = None, selection_base: float = SELECTION_BASE,
                     selection_up: float = SELECTION_UP, max_pa: float = MAX_PA,
                     anchor_pa: float | None = None,
-                    relative: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
+                    relative: bool = False, dh_age: float = 0.0,
+                    roster_fill: float | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Optimize every team in one season. Returns (allocations with team_id, player inputs).
+    dh_age: DH credit per year of age (`dh_credit`). roster_fill: see the module notes.
 
     relative: the fatigue curve relative to each player's projected PA (see `offense_rate`).
 
     anchor_pa: anchor every player's fatigue curve at this PA instead of his projected PA, so
     the projection's playing time has no say in the allocation."""
     runs_per_win, rep_runs = war_scale(batters)
-    inputs = player_inputs(batters, positions, switch, selection_base, selection_up)
+    inputs = player_inputs(batters, positions, switch, selection_base, selection_up, dh_age)
     if anchor_pa is not None:
         inputs = inputs.assign(proj_pa=float(anchor_pa))
     out = []
     for team_id, group in inputs.groupby("team_id"):
         alloc = optimize_team(group, rep_runs, runs_per_win, fatigue=fatigue, power=power,
                               rest_bonus=rest_bonus, reserve_pa=reserve_pa, max_pa=max_pa,
-                              relative=relative)
+                              relative=relative, roster_fill=roster_fill)
         alloc["team_id"] = team_id
         out.append(alloc)
     allocations = pd.concat(out, ignore_index=True)
