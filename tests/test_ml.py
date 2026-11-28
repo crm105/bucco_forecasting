@@ -116,3 +116,16 @@ def test_learned_offense_replaces_marcels_rate_and_moves_war():
     assert out.loc[1, "off_runs"] == pytest.approx(15.0)        # 20 per 600 at 450 PA
     assert out.loc[1, "war"] == pytest.approx(2.25 + (15.0 - 9.0) / 10.0)
     assert out.loc[2, ["off_runs", "war"]].tolist() == [-3.0, 0.5]
+
+
+def test_new_bats_get_the_pa_earlier_seasons_say_the_model_misses():
+    seasons = [2012, 2013, 2014]
+    rows = pd.DataFrame({"season": np.repeat(seasons, 3), "mlbam_id": [1, 2, 3] * 3,
+                         "mlb_prev": [0.0, 400.0, 0.0] * 3,
+                         "marcel_off600": [10.0, 10.0, -5.0] * 3,
+                         "y": [300.0, 300.0, 100.0] * 2 + [np.nan] * 3})
+    pred = rows[["season", "mlbam_id"]].assign(pred=[250.0, 300.0, 100.0] * 3)
+    out = mlh.correct_new_bats(pred, rows).set_index(["season", "mlbam_id"])["pred"]
+    assert out[(2012, 1)] == 250.0 and out[(2013, 1)] == 250.0   # needs two earlier seasons
+    assert out[(2014, 1)] == pytest.approx(300.0)                 # 5 PA per run x 10 runs
+    assert out[(2014, 2)] == 300.0 and out[(2014, 3)] == 100.0    # established, or below average

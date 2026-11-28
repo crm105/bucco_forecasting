@@ -18,6 +18,12 @@ season, Marcel's offense, defense and WAR per 600 PA, Opening Day status this se
 and roster context (`roster_context`: where he stands among his team's hitters and at his main
 position last season). Unknown values (injured list before 2009, minor leagues before 2006) are left missing.
 
+The PA model under-projects hitters new to the majors (under NEW_MLB_PA MLB PA last season) with
+above-average projected bats: the trees cannot isolate so few of them (about 4% of rows). Their
+predictions get a walk-forward linear correction (`correct_new_bats`): PA per run of projected
+offense above average, fitted on earlier seasons' out-of-sample errors. On 2014-2026 it removed
+that group's bias (-23 PA to 0) and lowered PA RMSE from 144.34 to 144.15 (8 of 12 seasons).
+
 The models' PA are used as given and their offense replaces Marcel's (`apply`; no lineup
 optimizer), in `marcel_ml_hitter_pa`. `fit_and_save` (`bucco fit-ml --targets hitters`) saves
 every season's predictions from FIRST_PREDICTED to the upcoming one to PREDICTIONS. See
@@ -37,6 +43,7 @@ from bucco.models.ml.core import (
     FIRST_MILB_SEASON,
     LEVEL,
     OPENING_DAY,
+    SHORTENED,
     lagged,
     opening_day,
     score,
@@ -53,6 +60,7 @@ FIRST_PREDICTED = 2012          # the first season with two earlier roster seaso
 FIRST_TRAIN = 2009              # the first Opening Day roster season (PA model)
 FIRST_RATE_TRAIN = 2004         # offense model
 MIN_RATE_PA = 100.0
+NEW_MLB_PA = 150.0              # "new to the majors": fewer MLB PA than this last season
 COUNTS = ["pa", "ab", "h", "doubles", "triples", "hr", "bb", "so", "sb", "sf"]
 RATES = ["k", "bbr", "hrr", "sbr", "iso", "babip"]
 LAGS = ["pa", "games", "milb_share", "milb_level", "off600", *RATES, "il_days", "il_stints",
@@ -177,10 +185,42 @@ def frames(batters: pd.DataFrame, roster: pd.DataFrame,
     rows = roster_context(rows, positions)
     rows = opening_day(rows, status).merge(actual[["season", "mlbam_id", "act_pa"]],
                                            on=["season", "mlbam_id"], how="left")
+    prev = (actual.groupby(["season", "mlbam_id"], as_index=False)["act_pa"].sum()
+            .assign(season=lambda d: d["season"] + 1).rename(columns={"act_pa": "mlb_prev"}))
+    rows = rows.merge(prev, on=["season", "mlbam_id"], how="left").fillna({"mlb_prev": 0.0})
     last = int(actual["season"].max())
     rows["y"] = rows["act_pa"].fillna(0.0).where(rows["season"] <= last)
     rows["vol"] = 1.0
     return rate.drop(columns=["act_pa", "act_runs"]), rows.drop(columns="act_pa")
+
+
+def _new_bat(rows: pd.DataFrame) -> np.ndarray:
+    """Projected offense runs per 600 above average for hitters new to the majors, else 0."""
+    new = (rows["mlb_prev"].fillna(0.0) < NEW_MLB_PA).to_numpy(dtype=float)
+    return new * rows["marcel_off600"].fillna(0.0).clip(lower=0.0).to_numpy()
+
+
+def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
+    """Walk-forward correction of predicted PA (season, mlbam_id, pred) for hitters new to the
+    majors with above-average projected bats: for each season, PA per run above average fitted
+    by least squares on earlier completed seasons' errors (y - pred), from the second season with
+    predictions on; earlier seasons unchanged. rows: PA rows with y, mlb_prev, marcel_off600."""
+    x = rows[["season", "mlbam_id", "y", "mlb_prev", "marcel_off600"]].merge(
+        pred, on=["season", "mlbam_id"])
+    x["z"] = _new_bat(x)
+    out = pred.set_index(["season", "mlbam_id"])["pred"].copy()
+    done = x[x["y"].notna() & ~x["season"].isin(SHORTENED)]
+    for t in sorted(x["season"].unique()):
+        fit_on = done[done["season"] < t]
+        if fit_on["season"].nunique() < 2 or not (fit_on["z"] > 0).any():
+            continue
+        z = fit_on["z"].to_numpy()
+        slope = float(z @ (fit_on["y"] - fit_on["pred"]).to_numpy() / (z @ z))
+        now = x[x["season"] == t]
+        out.loc[list(zip(now["season"], now["mlbam_id"], strict=True))] = \
+            (now["pred"] + slope * now["z"]).to_numpy()
+        log.info("%d: %.2f PA per run of offense above average (new to MLB)", t, slope)
+    return out.clip(lower=0.0).reset_index()
 
 
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS) -> pd.DataFrame:
@@ -204,6 +244,7 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS) -> pd.DataFrame:
     log.info("Fitting hitter PA")
     pred = walk_forward(train, rows, PA_FEATURES, targets, centered=False)
     pred["pred"] = pred["pred"].clip(lower=0.0)
+    pred = correct_new_bats(pred, rows)
     scores = {"offense": score(off, rate[rate["vol"] >= MIN_RATE_PA], centered=True,
                                baseline="marcel_off600"),
               "PA": score(pred, rows, centered=False, baseline="pipe")}
