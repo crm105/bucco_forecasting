@@ -3,7 +3,9 @@
 1. Player projections: for hitters and pitchers, the error of the projected **rate** (WAR per 600
    PA or per 180 innings, and offense runs per 600 PA or FIP-based runs per 9 where the source has
    them), of the **playing time** the model gave each player (PA or innings, after the lineup and
-   staff optimizers) and of their product, **production** (WAR).
+   staff optimizers; also in WAR, each PA or inning missed counted at the player's projected
+   WAR rate, so a miss on a regular costs more than one on a replacement-level player) and of
+   their product, **production** (WAR).
 2. Forecast: team WAR (batting, pitching, total) against what each team produced, and team record
    (the wins backtest), on the same seasons.
 3. Rate against playing time: team WAR recomputed with **perfect playing time** (projected rates
@@ -137,6 +139,10 @@ def player_table(proj: dict, actual: pd.DataFrame,
         e_pt = x["pt"] - x["playing_time"]
         row[f"playing time ({vol.upper()})"] = float(np.sqrt((e_pt ** 2).mean()))
         row[f"playing time bias ({vol.upper()})"] = float(e_pt.mean())
+        # the same miss in WAR: each PA or inning at the player's projected WAR rate (value over
+        # the replacement-level player who absorbs the difference); 0 for one not projected
+        e_val = e_pt * x["rate"].fillna(0.0)
+        row["playing time (WAR)"] = float(np.sqrt((e_val ** 2).mean()))
         e_war = x["war"] - x["war_a"]
         e_war = e_war - e_war.groupby(x["season"]).transform("mean")
         row["production (WAR)"] = float(np.sqrt((e_war ** 2).mean()))
