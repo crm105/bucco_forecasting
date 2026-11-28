@@ -95,6 +95,7 @@ def marcel_projections(aging: bool = False, prior: str = "league", park: bool = 
                        milb_rookies: bool = False, milb_pitching: float = 0.0,
                        components: tuple[float, ...] | None = None,
                        roster_source: str = "steamer", statcast_fielding: bool = False,
+                       ml_fielding: bool = False,
                        path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Marcel projections (bucco.models.marcel) for every player with MLB history in the three
     seasons before each target season, on any team or none: (batters, pitchers). `aging`
@@ -104,7 +105,9 @@ def marcel_projections(aging: bool = False, prior: str = "league", park: bool = 
     replaces batters' positional-only Def with the mean of Steamer's and ZiPS's projected Def
     per PA (marcel.apply_external_def); `statcast_fielding` then replaces the fielding part with
     our own projection from Statcast fielding run value wherever a batter has some
-    (`statcast_fielding_rates`, targets from 2017). `innings`: "marcel" (Marcel's playing-time formula)
+    (`statcast_fielding_rates`, targets from 2017); with `ml_fielding`, by the learned fielding
+    model's (bucco.models.ml.fielding; `bucco fit-ml --targets fielding`) where it predicts.
+    `innings`: "marcel" (Marcel's playing-time formula)
     or "baseline" (bucco.models.innings, fitted on earlier seasons' rostered pitchers), which
     also adds each season's start_penalty for the staff optimizer. `availability`: "none", or
     scale the playing time of players on a preseason roster by their Opening Day 40-man status
@@ -147,7 +150,11 @@ def marcel_projections(aging: bool = False, prior: str = "league", park: bool = 
     if fielding:
         batters = marcel.apply_external_def(batters, external_def_rates(path=path), league)
     if statcast_fielding:
-        batters = marcel.apply_fielding_rates(batters, statcast_fielding_rates(path), league)
+        rates = statcast_fielding_rates(path)
+        if ml_fielding:
+            from bucco.models.ml import fielding as mlf
+            rates = mlf.rates(mlf.load_predictions(), rates)
+        batters = marcel.apply_fielding_rates(batters, rates, league)
     pit_frame = pit_frame.reset_index(drop=True)
     pitchers = marcel.project_pitchers(pit_frame, league, curves=pit_curves, prior=prior,
                                        park=park, milb_weight=milb_pitching,
@@ -415,7 +422,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      injury_sims: int = 0, milb_pitching: float = 0.0,
                      pitcher_components: bool = False, ml_pitchers: bool = False,
                      pitcher_roster: str | None = None, ml_hitters: bool = False,
-                     statcast_fielding: bool = False,
+                     statcast_fielding: bool = False, ml_fielding: bool = False,
                      leverage: tuple[float, float] | None = None,
                      il_model: bool = False, sim_cap: float | None = None,
                      dh_age: float = 0.0, roster_fill: float | None = None,
@@ -452,7 +459,8 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
                                            availability, milb, milb_rookies, milb_pitching,
                                            components, roster_source,
-                                           statcast_fielding=statcast_fielding, path=path)
+                                           statcast_fielding=statcast_fielding,
+                                           ml_fielding=ml_fielding, path=path)
     roster = marcel_rosters(roster_source, path)
     with duckdb.connect(str(path), read_only=True) as con:
         positions = con.sql("select season, mlbam_id, position, games "
@@ -533,7 +541,7 @@ STAFF_SETTINGS = {"aging": True, "prior": "fitted", "park": True, "fielding": Tr
                   "availability": "absolute", "milb": mle.MILB_WEIGHT, "milb_rookies": True,
                   "relative_fatigue": True, "milb_pitching": mle.PITCHER_MILB_WEIGHT,
                   "pitcher_components": True, "roster_source": "mlb", "statcast_fielding": True,
-                  "leverage": so.LEVERAGE}
+                  "ml_fielding": False, "leverage": so.LEVERAGE}
 
 
 def staff_projection_settings() -> tuple:
@@ -543,7 +551,7 @@ def staff_projection_settings() -> tuple:
     return (s["aging"], s["prior"], s["park"], s["fielding"], s["innings"], s["availability"],
             s["milb"], s["milb_rookies"], s["milb_pitching"],
             tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS), s["roster_source"],
-            s["statcast_fielding"])
+            s["statcast_fielding"], s["ml_fielding"])
 
 
 def make_marcel_ml_pitchers_model() -> DepthChartModel:

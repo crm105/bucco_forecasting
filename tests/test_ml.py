@@ -129,3 +129,37 @@ def test_new_bats_get_the_pa_earlier_seasons_say_the_model_misses():
     assert out[(2012, 1)] == 250.0 and out[(2013, 1)] == 250.0   # needs two earlier seasons
     assert out[(2014, 1)] == pytest.approx(300.0)                 # 5 PA per run x 10 runs
     assert out[(2014, 2)] == 300.0 and out[(2014, 3)] == 100.0    # established, or below average
+
+
+def test_learned_fielding_rates_replace_the_weighted_average_where_predicted():
+    from bucco.models.ml import fielding as mlf
+
+    base = pd.DataFrame({"season": [2024, 2024, 2019], "mlbam_id": [1, 2, 1],
+                         "fld_rate": [0.01, -0.02, 0.005]})
+    preds = pd.DataFrame({"season": [2024], "mlbam_id": [1], "ml_fld600": [3.0]})
+    out = mlf.rates(preds, base).set_index(["season", "mlbam_id"])["fld_rate"]
+    assert len(out) == 3
+    assert out[(2024, 1)] == pytest.approx(3.0 / 600)        # learned
+    assert out[(2024, 2)] == pytest.approx(-0.02)            # not predicted: weighted average
+    assert out[(2019, 1)] == pytest.approx(0.005)            # before the model's first season
+
+
+def test_fielding_frame_targets_next_seasons_rate_as_the_gap_to_the_average(monkeypatch):
+    from bucco.models.ml import fielding as mlf
+
+    hist = pd.DataFrame({"season": [2023, 2024], "mlbam_id": [1, 1], "pa": [600.0, 300.0],
+                         "outs": [3000.0, 1500.0], "fld600": [6.0, 2.0]})
+    for c in mlf.LAGS:
+        hist[c] = hist.get(c, 0.0)
+    monkeypatch.setattr(mlf, "history", lambda path=None: hist)
+    batters = pd.DataFrame({"season": [2024, 2025], "mlbam_id": [1, 1], "age": [30, 31],
+                            "pa": [500.0, 500.0], "def_runs": [-10.0, -10.0],
+                            "has_position": [True, True]})
+    base = pd.DataFrame({"season": [2024, 2025], "mlbam_id": [1, 1], "fld_rate": [0.005, 0.0]})
+    borrowed = batters.assign(fld_runs=[5.0, 5.0])
+    rows = mlf.frame(batters, borrowed, base).set_index("season")
+    assert rows.loc[2024, "y1_fld600"] == 6.0 and rows.loc[2024, "vol"] == 300.0
+    assert rows.loc[2024, "pos600"] == pytest.approx(-12.0)
+    assert rows.loc[2024, "borrowed600"] == pytest.approx(6.0)
+    assert rows.loc[2024, "y"] == pytest.approx(2.0 - 3.0)       # target minus the average
+    assert np.isnan(rows.loc[2025, "y"]) and rows.loc[2025, "vol"] == 0.0   # not played yet

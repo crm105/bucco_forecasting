@@ -25,7 +25,7 @@
     bucco leaderboard [--pirates] [--first-season 2001] [--include-shortened]
     bucco team-war [--models marcel_staff_optimized steamer_optimized] [--first-season 2012]
     bucco evaluate [--models marcel_staff_optimized steamer_optimized] [--first-season 2012]
-    bucco fit-ml [--targets pitchers hitters] [--roster mlb_org] [--no-save]
+    bucco fit-ml [--targets pitchers hitters injuries fielding] [--roster mlb_org] [--no-save]
 """
 
 from __future__ import annotations
@@ -202,9 +202,17 @@ def _evaluate(args: argparse.Namespace) -> None:
 def _fit_ml(args: argparse.Namespace) -> None:
     """Fit the learned player models walk-forward, print their holdout scores and save their
     predictions."""
-    from bucco.models.ml import hitters, injuries, pitchers
+    from bucco.models.ml import fielding, hitters, injuries, pitchers
 
     fmt = {"float_format": lambda x: f"{x:.3f}"}
+    if "fielding" in args.targets:          # first: the other models' Marcel inputs can use it
+        preds = fielding.fit_and_save(out=None if args.no_save else fielding.PREDICTIONS)
+        print("Hitter fielding runs per 600 PA (holdout RMSE, PA-weighted, "
+              f"{fielding.SCORE_PA:.0f}+ PA; baseline: the 3:2:1 weighted average):")
+        print(preds.attrs["scores"]["fielding"].to_string(**fmt), "\n")
+        if not args.no_save:
+            print(f"Saved {len(preds)} fielding predictions, {preds['season'].min()}-"
+                  f"{preds['season'].max()}, to {fielding.PREDICTIONS}")
     if "pitchers" in args.targets:
         preds = pitchers.fit_and_save(roster_source=args.roster, save=not args.no_save)
         for name, table in preds.attrs["scores"].items():
@@ -428,10 +436,10 @@ def main(argv: list[str] | None = None) -> None:
                               help="fit the learned player models (pitcher innings and rates, "
                                    "hitter PA), print their holdout scores and save their "
                                    "predictions for marcel_ml_pitchers and marcel_ml_hitter_pa")
-    fml.add_argument("--targets", nargs="*", choices=["pitchers", "hitters", "injuries"],
+    fml.add_argument("--targets", nargs="*", choices=["pitchers", "hitters", "injuries", "fielding"],
                      default=["pitchers", "hitters"],
                      help="default: pitchers and hitters (injuries: injured-list time, for the "
-                          "injury simulation)")
+                          "injury simulation; fielding: hitters' fielding runs, fitted first)")
     fml.add_argument("--no-save", action="store_true",
                      help="score only; keep the saved predictions")
     fml.add_argument("--roster", choices=["mlb", "mlb_org"], default="mlb",
