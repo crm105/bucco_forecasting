@@ -41,6 +41,35 @@ def test_log_loss():
     assert core.log_loss(p, [1, 0]) == pytest.approx(-(np.log(0.5) + np.log(0.9)) / 2)
 
 
+def test_bin_shares_hold_days_inside_the_season():
+    s = il.bin_shares(np.log(np.array([[0.2, 10.0, 30.0, 400.0]])))
+    assert s.sum() == pytest.approx(1.0)
+    assert list(s[0]) == pytest.approx([0.5, 0.25, 0.0, 0.0, 0.25])
+
+
+def test_hurdle_learns_who_gets_hurt_and_for_how_long(monkeypatch):
+    rng = np.random.default_rng(0)
+    n = 300
+    rows = []
+    for season in range(2009, 2016):
+        risk = rng.random(n)
+        hurt = rng.random(n) < risk
+        days = np.where(hurt, np.where(risk > 0.5, 120.0, 15.0), 0.0)
+        rows.append(pd.DataFrame({"season": season, "mlbam_id": np.arange(n), "risk": risk,
+                                  "il_days": days, "vol": 1.0}))
+    rows = pd.concat(rows, ignore_index=True)
+    grid = [{"max_leaf_nodes": 4, "min_samples_leaf": 20, "max_iter": 50}]
+    monkeypatch.setattr(core, "GRID", grid)
+    monkeypatch.setattr(core, "CLASS_GRID", grid)
+    p = il.hurdle_proba(rows, rows, ["risk"], [2014, 2015])
+    p = p.merge(rows, on=["season", "mlbam_id"])
+    assert p[il.PROBS].sum(axis=1).to_numpy() == pytest.approx(1.0)
+    low, high = p[p["risk"] < 0.3], p[p["risk"] > 0.7]
+    assert low["p0"].mean() > 0.7 and high["p0"].mean() < 0.3
+    assert il.expected_days(high[il.PROBS].to_numpy()).mean() > 70
+    assert il.expected_days(low[il.PROBS].to_numpy()).mean() < 10
+
+
 def _team():
     bat = pd.DataFrame([{"mlbam_id": i, "player_name": f"b{i}", "team_id": 1, "age": 27,
                          "proj_pa": 600.0 if i < 9 else 150.0, "o_rate": 0.0,

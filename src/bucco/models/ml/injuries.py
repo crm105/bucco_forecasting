@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
-from bucco.models.ml.core import SHORTENED, log_loss, walk_forward_proba
+from bucco.models.ml.core import SHORTENED, log_loss, walk_forward, walk_forward_proba
 
 log = logging.getLogger(__name__)
 
@@ -152,7 +152,46 @@ def calibration(pred: pd.DataFrame, rows: pd.DataFrame, groups: int = 10) -> pd.
                                   any_il=("y", lambda y: (y > 0).mean()))
 
 
-def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS) -> pd.DataFrame:
+def bin_shares(log_days: np.ndarray) -> np.ndarray:
+    """Share of each row's simulated log day counts (rows, draws) in bins 1 .. N_BINS - 1, days
+    rounded and held between 1 and SEASON_DAYS."""
+    days = np.clip(np.rint(np.exp(log_days)), 1, SEASON_DAYS)
+    k = il_bin(days.ravel()).reshape(days.shape)
+    return np.stack([(k == b).mean(axis=1) for b in range(1, N_BINS)], axis=1)
+
+
+def hurdle_proba(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: list[str],
+                 targets) -> pd.DataFrame:
+    """The hurdle alternative to `walk_forward_proba`, in the same bins: a yes/no tree model of
+    any injured-list time, then, for players with some, a tree regressor of log days. His days if
+    hurt are his predicted log days plus an error drawn from the regressor's out-of-sample errors
+    in earlier target seasons (for the first target, the spread of log days around their mean
+    before it), so the shape is learned rather than assumed. train_rows need il_days. Returns
+    season, mlbam_id, p0 .. p5 (p0 = 1 - chance of any time) and hurt_log_days."""
+    any_rows = train_rows.assign(y=(train_rows["il_days"] > 0).astype(float))
+    p_any = walk_forward_proba(any_rows, predict_rows, feats, targets, 2)
+    hurt = train_rows[train_rows["il_days"] > 0]
+    hurt = hurt.assign(y=np.log(hurt["il_days"].astype(float)))
+    mu = walk_forward(hurt, predict_rows, feats, targets, centered=False)
+    out = p_any.rename(columns={"p1": "p_any"}).drop(columns="p0") \
+        .merge(mu.rename(columns={"pred": "hurt_log_days"}), on=["season", "mlbam_id"])
+    err = hurt[["season", "mlbam_id", "y"]].merge(mu, on=["season", "mlbam_id"])
+    err = err.assign(e=err["y"] - err["pred"])
+    parts = []
+    for t in targets:
+        pool = err.loc[err["season"] < t, "e"].to_numpy()
+        if len(pool) < 100:                              # no earlier holdout: plain spread
+            before = hurt[hurt["season"] < t]["y"]
+            pool = (before - before.mean()).to_numpy()
+        x = out[out["season"] == t]
+        shares = bin_shares(x["hurt_log_days"].to_numpy()[:, None] + pool[None, :])
+        probs = shares * x["p_any"].to_numpy()[:, None]
+        parts.append(x[["season", "mlbam_id", "hurt_log_days"]].assign(
+            p0=1 - x["p_any"].to_numpy(), **{f"p{k}": probs[:, k - 1] for k in range(1, N_BINS)}))
+    return pd.concat(parts, ignore_index=True)[["season", "mlbam_id", *PROBS, "hurt_log_days"]]
+
+
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, method: str = "bins") -> pd.DataFrame:
     """Fit both kinds walk-forward for every season from FIRST_PREDICTED to the upcoming one and
     save season, mlbam_id, kind, p0 .. p5 and il_exp_days to `out` (None: don't save). Holdout
     scores and calibration tables are in .attrs["scores"] and .attrs["calibration"]."""
@@ -162,7 +201,10 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS) -> pd.DataFrame:
         targets = [t for t in range(FIRST_PREDICTED, upcoming + 1) if t not in SHORTENED]
         train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
         log.info("Fitting %s injured-list time", kind)
-        pred = walk_forward_proba(train, rows, feats, targets, N_BINS)
+        if method == "hurdle":
+            pred = hurdle_proba(train, rows, feats, targets)
+        else:
+            pred = walk_forward_proba(train, rows, feats, targets, N_BINS)
         scores[kind], calib[kind] = score(pred, rows), calibration(pred, rows)
         preds.append(pred.assign(kind=kind))
     preds = pd.concat(preds, ignore_index=True)

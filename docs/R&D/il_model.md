@@ -23,8 +23,23 @@ then days uniformly within it. Holdout, 2012-2026 without 2020:
 | Pitchers | 1.19 / 1.38 | 48.8 / 62.1 / 72.3 |
 
 Calibrated in the middle and top of the range; the healthiest tenth lose slightly more time than
-predicted. A hurdle model (chance of any time, then days if hurt) is the simpler alternative to
-try next.
+predicted.
+
+**Hurdle alternative** (`fit_and_save(method="hurdle")`, not used): a yes/no tree model of any
+time on the list, then a tree regressor of log days for players with some, with the spread
+around it taken from the regressor's out-of-sample errors in earlier seasons, binned the same
+way. Same holdout:
+
+| | Log loss (hurdle / bins) | Expected days RMSE (hurdle / bins) |
+| --- | --- | --- |
+| Hitters | 1.198 / 1.206 | 43.1 / **42.7** |
+| Pitchers | 1.214 / **1.193** | 49.7 / **48.8** |
+
+The chance of any time ties the classifier (log loss 0.584 / 0.584 hitters, 0.548 / 0.550
+pitchers); the days part is worse, most at the top (the most injury-prone tenth of pitchers:
+108 expected days against 136). Spreads drawn from players with similar predicted days (3, 5 or
+10 groups) helped a little (pitchers 1.204, 49.0) but not enough. Expected days set healthy
+capacity in the simulation, so the bins stay.
 
 ## The simulation
 
