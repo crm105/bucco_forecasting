@@ -171,6 +171,62 @@ def walk_forward(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: li
     return pd.concat(out, ignore_index=True)
 
 
+def fit_classifier(train: pd.DataFrame, feats: list[str], params: dict, target: int,
+                   n_classes: int) -> Fitted:
+    """A multiclass tree model of train["y"] (0 .. n_classes - 1), weighted as `fit`; its
+    predict returns an (n, n_classes) array of probabilities, 0 for a class never seen."""
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
+    weight = train["vol"] * DECAY ** (target - 1 - train["season"])
+    cols = [c for c in feats if train[c].nunique(dropna=True) >= 2]
+    model = HistGradientBoostingClassifier(learning_rate=LEARNING_RATE, l2_regularization=L2,
+                                           random_state=0, **params)
+    model.fit(train[cols], train["y"].astype(int), sample_weight=weight)
+
+    class Proba(Fitted):
+        def predict(self, x: pd.DataFrame) -> np.ndarray:
+            out = np.zeros((len(x), n_classes))
+            out[:, self.model.classes_] = self.model.predict_proba(x[self.cols])
+            return out
+
+    return Proba(model, cols)
+
+
+def log_loss(proba: np.ndarray, y) -> float:
+    """Mean negative log probability of the observed classes."""
+    p = proba[np.arange(len(proba)), np.asarray(y, dtype=int)]
+    return float(-np.mean(np.log(np.clip(p, 1e-6, 1.0))))
+
+
+CLASS_GRID = [{"max_leaf_nodes": a, "min_samples_leaf": b, "max_iter": 150}
+              for a, b in itertools.product((15, 7, 4), (40, 100, 200))]
+
+
+def walk_forward_proba(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: list[str],
+                       targets, n_classes: int, grid: list[dict] | None = None) -> pd.DataFrame:
+    """`walk_forward` for a class target: settings chosen on log loss over the two seasons
+    before each target season (default grid CLASS_GRID). Returns season, mlbam_id, p0 ..
+    p{n_classes - 1}."""
+    grid = grid or CLASS_GRID
+    usable = train_rows[~train_rows["season"].isin(SHORTENED)]
+    names = [f"p{k}" for k in range(n_classes)]
+    out = []
+    for t in targets:
+        prior = sorted(s for s in usable["season"].unique() if s < t)
+        val_seasons = prior[-2:]
+        fit_rows = usable[usable["season"] < min(val_seasons)]
+        val = usable[usable["season"].isin(val_seasons)]
+        scores = [log_loss(fit_classifier(fit_rows, feats, p, min(val_seasons), n_classes)
+                           .predict(val), val["y"]) for p in grid]
+        best = grid[int(np.argmin(scores))]
+        model = fit_classifier(usable[usable["season"] < t], feats, best, t, n_classes)
+        rows = predict_rows[predict_rows["season"] == t]
+        probs = pd.DataFrame(model.predict(rows), columns=names, index=rows.index)
+        out.append(pd.concat([rows[["season", "mlbam_id"]], probs], axis=1))
+        log.info("%d: %s", t, best)
+    return pd.concat(out, ignore_index=True)
+
+
 def score(pred: pd.DataFrame, rows: pd.DataFrame, centered: bool,
           baseline: str | None = None) -> pd.DataFrame:
     """Holdout RMSE of walk-forward predictions (season, mlbam_id, pred) against `rows` (season,

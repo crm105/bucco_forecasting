@@ -202,7 +202,7 @@ def _evaluate(args: argparse.Namespace) -> None:
 def _fit_ml(args: argparse.Namespace) -> None:
     """Fit the learned player models walk-forward, print their holdout scores and save their
     predictions."""
-    from bucco.models.ml import hitters, pitchers
+    from bucco.models.ml import hitters, injuries, pitchers
 
     fmt = {"float_format": lambda x: f"{x:.3f}"}
     if "pitchers" in args.targets:
@@ -221,6 +221,17 @@ def _fit_ml(args: argparse.Namespace) -> None:
         if not args.no_save:
             print(f"Saved {len(preds)} hitter predictions, {preds['season'].min()}-"
                   f"{preds['season'].max()}, to {hitters.PREDICTIONS}")
+    if "injuries" in args.targets:
+        preds = injuries.fit_and_save(out=None if args.no_save else injuries.PREDICTIONS)
+        for kind, table in preds.attrs["scores"].items():
+            print(f"{kind.capitalize()} injured-list time (holdout; base: earlier seasons' bin "
+                  "shares; last: last season's days):")
+            print(table.to_string(**fmt), "\n")
+            print(f"{kind.capitalize()} calibration (tenths of expected days):")
+            print(preds.attrs["calibration"][kind].to_string(**fmt), "\n")
+        if not args.no_save:
+            print(f"Saved {len(preds)} injured-list predictions, {preds['season'].min()}-"
+                  f"{preds['season'].max()}, to {injuries.PREDICTIONS}")
 
 
 def _forecast(args: argparse.Namespace) -> None:
@@ -417,8 +428,10 @@ def main(argv: list[str] | None = None) -> None:
                               help="fit the learned player models (pitcher innings and rates, "
                                    "hitter PA), print their holdout scores and save their "
                                    "predictions for marcel_ml_pitchers and marcel_ml_hitter_pa")
-    fml.add_argument("--targets", nargs="*", choices=["pitchers", "hitters"],
-                     default=["pitchers", "hitters"], help="default: both")
+    fml.add_argument("--targets", nargs="*", choices=["pitchers", "hitters", "injuries"],
+                     default=["pitchers", "hitters"],
+                     help="default: pitchers and hitters (injuries: injured-list time, for the "
+                          "injury simulation)")
     fml.add_argument("--no-save", action="store_true",
                      help="score only; keep the saved predictions")
     fml.add_argument("--roster", choices=["mlb", "mlb_org"], default="mlb",
