@@ -423,7 +423,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      pitcher_components: bool = False, ml_pitchers: bool = False,
                      pitcher_roster: str | None = None, ml_hitters: bool = False,
                      statcast_fielding: bool = False, ml_fielding: bool = False,
-                     leverage: tuple[float, float] | None = None,
+                     ml_positions: bool = False, leverage: tuple[float, float] | None = None,
                      il_model: bool = False, sim_cap: float | None = None,
                      dh_age: float = 0.0, roster_fill: float | None = None,
                      path=DUCKDB_PATH) -> PlayerData:
@@ -453,7 +453,10 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     probabilities (bucco.models.ml.injuries; `bucco fit-ml --targets injuries`) instead of his
     group's; `sim_cap`: in the draws, no batter gets more than this many times his drawn PA
     anchor (PlayerData). `dh_age`, `roster_fill`: lineup optimizer settings (DH credit per year of
-    age, bench players filling replacement-level PA; bucco.models.lineup_optimizer)."""
+    age, bench players filling replacement-level PA; bucco.models.lineup_optimizer).
+    `ml_positions`: the lineup optimizer reads where each hitter can play from the learned
+    position model's predicted shares (bucco.models.ml.positions; `bucco fit-ml --targets
+    positions`) instead of last season's games."""
     components = (tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS)
                   if pitcher_components else None)
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
@@ -467,6 +470,9 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                             "from marts.player_position_games").df()
         matchups = con.sql("select season, team_id, opponent_id, games "
                            "from marts.team_matchups").df()
+    if ml_positions:
+        from bucco.models.ml import positions as mlpos
+        positions = mlpos.as_position_games(positions, mlpos.load_predictions())
     batters = on_rosters(batters, roster, "batter")
     pitcher_roster = pitcher_roster or roster_source
     p_roster = roster if pitcher_roster == roster_source else marcel_rosters(pitcher_roster, path)

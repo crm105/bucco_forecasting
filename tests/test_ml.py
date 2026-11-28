@@ -163,3 +163,29 @@ def test_fielding_frame_targets_next_seasons_rate_as_the_gap_to_the_average(monk
     assert rows.loc[2024, "borrowed600"] == pytest.approx(6.0)
     assert rows.loc[2024, "y"] == pytest.approx(2.0 - 3.0)       # target minus the average
     assert np.isnan(rows.loc[2025, "y"]) and rows.loc[2025, "vol"] == 0.0   # not played yet
+
+
+def test_predicted_position_shares_become_games_the_optimizer_reads():
+    from bucco.models.lineup_optimizer import natives_from_games
+    from bucco.models.ml import positions as mlpos
+
+    last = pd.DataFrame({"season": [2025, 2025, 2025], "mlbam_id": [1, 1, 2],
+                         "position": ["SS", "2B", "CF"], "games": [140.0, 10.0, 150.0]})
+    probs = {p: 0.0 for p in mlpos.PROBS} | {"p_SS": 0.3, "p_3B": 0.6, "p_DH": 0.1}
+    preds = pd.DataFrame([{"season": 2025, "mlbam_id": 1, **probs}])
+    out = mlpos.as_position_games(last, preds)
+    one = out[out["mlbam_id"] == 1].set_index("position")["games"]
+    assert one.to_dict() == pytest.approx({"SS": 0.3 * 162, "3B": 0.6 * 162, "DH": 0.1 * 162})
+    assert natives_from_games(one.to_dict()) == ("3B", ("3B", "SS"))   # DH share under 20 games
+    assert out[out["mlbam_id"] == 2]["games"].tolist() == [150.0]     # not predicted: kept
+
+
+def test_position_training_rows_weight_each_position_by_games_played():
+    from bucco.models.ml import positions as mlpos
+
+    rows = pd.DataFrame({"season": [2024, 2025], "mlbam_id": [1, 1], "a_games": [100.0, np.nan],
+                         **{f"a_{q}": [0.0, np.nan] for q in mlpos.POSITIONS}})
+    rows.loc[0, ["a_SS", "a_DH"]] = [0.8, 0.2]
+    tr = mlpos.training_rows(rows)
+    assert sorted(zip(tr["y"], tr["vol"])) == [(mlpos.POSITIONS.index("SS"), 80.0),
+                                               (mlpos.POSITIONS.index("DH"), 20.0)]
