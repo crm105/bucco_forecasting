@@ -197,3 +197,16 @@ def test_leaders_list_every_position_and_role_with_leverage_tiers():
     assert bats[1]["where"] == [("2B", 211.0), ("1B", 114.0)] and bats[1]["position"] == "2B"
     assert arms[0]["where"] == [("SP", 180.0), ("RP", 10.0)] and arms[0]["leverage"] is None
     assert arms[1]["where"] == [("RP", 65.0)] and arms[1]["leverage"] == "closer"
+
+
+def test_staff_rows_follow_a_given_allocation():
+    team_pit = pd.DataFrame({"team_id": 1, "mlbam_id": [10, 11], "player_name": ["a", "b"],
+                             "ip": [150.0, 60.0], "war": [2.0, 1.0], "role": ["SP", "RP"],
+                             "fip": [3.5, 3.0]})
+    alloc = pd.DataFrame({"team_id": 1, "mlbam_id": [10, 10, 11, -1], "pool": ["SP", "RP", "RP",
+                                                                                "SP"],
+                          "ip": [120.0, 5.0, 70.0, 700.0], "war": [1.6, 0.1, 1.2, 0.0]})
+    rows = od.staff_rows(team_pit, alloc=alloc).set_index("mlbam_id")
+    assert rows.loc[10, "innings_pitched"] == 125.0 and rows.loc[10, "sp_ip"] == 120.0
+    assert rows.loc[11, "role"] == "RP" and rows.loc[11, "war"] == pytest.approx(1.2)
+    assert -1 not in rows.index

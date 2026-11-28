@@ -1,0 +1,176 @@
+diff --git a/transform/models/marts/_marts.yml b/transform/models/marts/_marts.yml
+index 262dcf0..ad880a0 100644
+--- a/transform/models/marts/_marts.yml
++++ b/transform/models/marts/_marts.yml
+@@ -331,13 +331,24 @@ models:
+   - name: player_il_seasons
+     description: >
+       Days, stints and 60-day stints on the injured list per player and regular season, from
+-      2009 (stints from placement, or its retroactive date, to the next activation).
++      2009 (stints from placement, or its retroactive date, to the next activation); likely
++      COVID-19 stints counted apart (covid_days, covid_stints).
+     data_tests:
+       - dbt_utils.unique_combination_of_columns:
+           combination_of_columns: [season, mlbam_id]
+     columns:
+       - name: il_days
+-        description: Regular-season days on the injured list (each day once).
++        description: >
++          Regular-season days on the injured list (each day once), likely COVID-19 stints left
++          out.
++        data_tests: [not_null]
++      - name: covid_days
++        description: >
++          Days in likely COVID-19 stints only (2020-2022 10-day placements with no stated
++          injury, back within 30 days).
++        data_tests: [not_null]
++      - name: season_days
++        description: Length of that regular season in days, first to last scheduled game.
+         data_tests: [not_null]
+ 
+   - name: organization_depth
+diff --git a/transform/models/marts/player_il_seasons.sql b/transform/models/marts/player_il_seasons.sql
+index fe4ae1d..8fd387d 100644
+--- a/transform/models/marts/player_il_seasons.sql
++++ b/transform/models/marts/player_il_seasons.sql
+@@ -8,6 +8,14 @@
+   60-day list as new placements, without retroactive dates) cannot double-count. A player
+   released or traded while on the list counts to his next activation anywhere, or season's end.
+   Players never on the list have no row. Features for our playing-time models.
++
++  Likely COVID-19 stints are left out of il_days and il_stints and counted in covid_days: in
++  2020-2022 teams placed players on the COVID-related list without naming a reason, and these
++  appear as 10-day placements with no stated injury. Such stints (back within 30 days) ran a
++  median 9 days in 2021-22, against 34-50 for placements with a stated injury, and about 60%
++  came within 3 days of another on the same team (6% otherwise), as outbreaks do. A no-reason
++  placement in other years (10-30 a season) is kept. season_days is the regular season's length,
++  so 2020's days can be scaled to a full season.
+ #}
+ 
+ with tx as (
+@@ -30,7 +38,8 @@ placed as (
+         tx.season,
+         tx.mlbam_id,
+         coalesce(least(tx.retro_date, tx.effective_date), tx.effective_date) as start_day,
+-        tx.list_days
++        tx.list_days,
++        regexp_matches(tx.description, 'injured list\.?\s*$', 'i')        as no_reason
+     from tx
+     where tx.event = 'placed'
+ 
+@@ -53,6 +62,7 @@ stints as (
+         placed.mlbam_id,
+         placed.start_day,
+         placed.list_days,
++        placed.no_reason,
+         coalesce((select min(a.effective_date) from tx as a
+                   where a.mlbam_id = placed.mlbam_id and a.event = 'activated'
+                     and a.effective_date > placed.start_day), date '2100-01-01') as end_day
+@@ -60,35 +70,64 @@ stints as (
+ 
+ ),
+ 
+-clipped as (
++flagged as (
+ 
+     select
+-        stints.season,
+-        stints.mlbam_id,
+-        stints.list_days,
+-        greatest(stints.start_day, bounds.first_day)                       as start_day,
+-        least(stints.end_day - 1, bounds.last_day)                         as end_day
++        stints.*,
++        stints.season between 2020 and 2022 and stints.list_days = 10 and stints.no_reason
++            and stints.end_day - stints.start_day <= 30                    as covid
+     from stints
+-    inner join bounds on bounds.season = stints.season
++
++),
++
++clipped as (
++
++    select
++        flagged.season,
++        flagged.mlbam_id,
++        flagged.list_days,
++        flagged.covid,
++        greatest(flagged.start_day, bounds.first_day)                      as start_day,
++        least(flagged.end_day - 1, bounds.last_day)                        as end_day
++    from flagged
++    inner join bounds on bounds.season = flagged.season
+ 
+ ),
+ 
+ days as (
+ 
+-    select season, mlbam_id, unnest(generate_series(start_day, end_day, interval 1 day)) as day
++    select season, mlbam_id, covid,
++           unnest(generate_series(start_day, end_day, interval 1 day)) as day
+     from clipped
+     where end_day >= start_day
+ 
++),
++
++day_counts as (
++
++    -- a day inside both an injury stint and a COVID stint counts as injury
++    select
++        season,
++        mlbam_id,
++        count(distinct case when not covid then day end)                   as il_days,
++        count(distinct day) - count(distinct case when not covid then day end) as covid_days
++    from days
++    group by 1, 2
++
+ )
+ 
+ select
+     stints.season,
+     stints.mlbam_id,
+     coalesce(d.il_days, 0)                                                 as il_days,
+-    count(*)                                                               as il_stints,
+-    max(case when sixty.mlbam_id is not null then 1 else 0 end)            as on_60_day
++    count(*) filter (where not stints.covid)                               as il_stints,
++    coalesce(max(case when sixty.mlbam_id is not null then 1 else 0 end), 0) as on_60_day,
++    coalesce(d.covid_days, 0)                                              as covid_days,
++    count(*) filter (where stints.covid)                                   as covid_stints,
++    (bounds.last_day - bounds.first_day + 1)                               as season_days
+ from clipped as stints
++inner join bounds on bounds.season = stints.season
+ left join sixty on sixty.season = stints.season and sixty.mlbam_id = stints.mlbam_id
+-left join (select season, mlbam_id, count(distinct day) as il_days from days group by 1, 2) as d
+-    on d.season = stints.season and d.mlbam_id = stints.mlbam_id
+-group by stints.season, stints.mlbam_id, d.il_days
++left join day_counts as d on d.season = stints.season and d.mlbam_id = stints.mlbam_id
++group by stints.season, stints.mlbam_id, d.il_days, d.covid_days, bounds.first_day,
++         bounds.last_day
+
+# --- src/bucco/models/ml/core.py: replace the head of with_il with ---
+# FULL_SEASON_DAYS = 186.0                          # a regular season, first to last game
+# 
+# 
+# def with_il(g: pd.DataFrame, il: pd.DataFrame) -> pd.DataFrame:
+#     """History rows with injured-list days, stints and 60-day stints: 0 if none from
+#     FIRST_IL_SEASON, unknown before. In a SHORTENED season (il carries season_days), days and
+#     stints are scaled up to a full season, as playing time is (days capped at a full season)."""
+#     if "season_days" in il:
+#         il = il.copy()
+#         short = il["season"].isin(SHORTENED)
+#         f = (FULL_SEASON_DAYS / il["season_days"].astype(float)).where(short, 1.0)
+#         il["il_days"] = np.minimum(il["il_days"] * f, FULL_SEASON_DAYS)
+#         il["il_stints"] = il["il_stints"] * f
+#         il = il.drop(columns="season_days")
+# --- src/bucco/models/ml/hitters.py and pitchers.py: select season_days with il_days, il_stints, on_60_day ---
+# --- tests/test_ml.py: add ---
+# def test_injured_list_time_in_the_short_season_is_scaled_to_a_full_one():
+#     from bucco.models.ml.core import FULL_SEASON_DAYS, with_il
+# 
+#     hist = pd.DataFrame({"season": [2019, 2020, 2020], "mlbam_id": [1, 1, 2]})
+#     il = pd.DataFrame({"season": [2019, 2020, 2020], "mlbam_id": [1, 1, 2],
+#                        "il_days": [30.0, 30.0, 67.0], "il_stints": [1.0, 1.0, 2.0],
+#                        "on_60_day": [0, 0, 1], "season_days": [194, 67, 67]})
+#     g = with_il(hist, il).set_index(["season", "mlbam_id"])
+#     assert g.loc[(2019, 1), "il_days"] == 30.0                 # full seasons unchanged
+#     assert g.loc[(2020, 1), "il_days"] == pytest.approx(30 * FULL_SEASON_DAYS / 67)
+#     assert g.loc[(2020, 2), "il_days"] == FULL_SEASON_DAYS     # the whole short season
+#     assert g.loc[(2020, 2), "il_stints"] == pytest.approx(2 * FULL_SEASON_DAYS / 67)

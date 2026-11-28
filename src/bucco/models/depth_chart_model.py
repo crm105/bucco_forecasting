@@ -86,7 +86,11 @@ class PlayerData:
     optimizer (bucco.models.staff_optimizer; needs Marcel's pitcher columns); default: as for
     batters. staff_options: keyword arguments for `staff_optimizer.optimize_staffs`.
     injury_sims: with both playing times "optimized", team WAR is the mean over this many
-    injury draws (bucco.models.injury_sim), from `injury_samples` (season -> group -> draws).
+    injury draws (bucco.models.injury_sim), from `injury_samples` (season -> group -> draws), or
+    from each player's own injured-list probabilities in `injury_probs` (season, mlbam_id, kind
+    "batter" or "pitcher", p0 .. p5: bucco.models.ml.injuries; a player without any gets his
+    kind's average that season). `sim_cap`: in the draws, no batter gets more than this many
+    times his drawn PA anchor. Players' playing time and WAR are their means over the draws.
     leverage: with "optimized" pitchers, (closer, setup) weights on the relief WAR of each
     team's best relievers in team WAR (staff_optimizer.leverage_war); players' own WAR, in
     player_allocations, stays leverage-free.
@@ -101,7 +105,9 @@ class PlayerData:
                  staff_options: dict | None = None,
                  injury_sims: int = 0,
                  injury_samples: dict | None = None,
-                 leverage: tuple[float, float] | None = None) -> None:
+                 leverage: tuple[float, float] | None = None,
+                 injury_probs: pd.DataFrame | None = None,
+                 sim_cap: float | None = None) -> None:
         if playing_time not in PLAYING_TIME:
             raise ValueError(f"playing_time must be one of {PLAYING_TIME}, not {playing_time!r}")
         self.source = source
@@ -115,7 +121,11 @@ class PlayerData:
         self.injury_sims = injury_sims
         self.injury_samples = injury_samples or {}
         self.leverage = leverage
+        self.injury_probs = injury_probs
+        self.sim_cap = sim_cap
         self.sim_sd: dict[int, pd.Series] = {}     # team WAR sd over injury draws, by season
+        # mean playing time by position (batting) and pool (pitching) over the injury draws
+        self.sim_allocations: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}
         self.matchups = (matchups if matchups is not None
                          else pd.DataFrame(columns=["season", "team_id", "opponent_id", "games"]))
         for frame in (self.batters, self.pitchers):
@@ -136,13 +146,14 @@ class PlayerData:
 
     def player_allocations(self, season: int, as_of: date | None = None) -> dict | None:
         """The playing time and WAR team_war gave each player: {"batting": team_id, mlbam_id,
-        pa, war; "pitching": team_id, mlbam_id, ip, war}; None with injury draws."""
+        pa, war; "pitching": team_id, mlbam_id, ip, war}; means over the draws with injury
+        draws."""
         self.team_war(season, as_of)
         return self._players.get((season, as_of))
 
     def team_war_parts(self, season: int, as_of: date | None = None) -> pd.DataFrame:
         """Team WAR split into batting and pitching per team_id (columns batting, pitching), as
-        team_war computes it; with injury draws the split is not kept (both NaN)."""
+        team_war computes it (NaN if not kept)."""
         self.team_war(season, as_of)
         parts = self._parts.get((season, as_of))
         if parts is None:
@@ -167,7 +178,7 @@ class PlayerData:
             raise ValueError(f"no {self.source} player projections for {season}")
         if self.injury_sims and self.playing_time == "optimized" \
                 and self.pitcher_playing_time == "optimized":
-            return self._simulated(batters, pitchers, season)
+            return self._simulated(batters, pitchers, season, as_of)
         if self.playing_time == "optimized":
             bat_players = self._optimized_batting(batters, season)
         elif self._as_given(batters, "pa", RAW_LIST_PA, season):
@@ -216,9 +227,11 @@ class PlayerData:
                                          **self.optimizer_options)
         return allocations
 
-    def _simulated(self, batters: pd.DataFrame, pitchers: pd.DataFrame, season: int) -> pd.Series:
+    def _simulated(self, batters: pd.DataFrame, pitchers: pd.DataFrame, season: int,
+                   as_of: date | None = None) -> pd.Series:
         """Team WAR as the mean over injury draws, with lineups and staffs re-optimized in each
-        (bucco.models.injury_sim). Keeps each team's sd in `sim_sd`."""
+        (bucco.models.injury_sim). Keeps each team's sd in `sim_sd`, the batting and pitching
+        split and each player's mean playing time and WAR."""
         from bucco.models import injury_sim
         from bucco.models import lineup_optimizer as lo
         from bucco.models.staff_optimizer import ROTATION_MIN_SHARE
@@ -227,17 +240,55 @@ class PlayerData:
         if "fld_runs" not in rows:
             rows["fld_runs"] = np.nan
         rpw, rep = lo.war_scale(rows)
-        bat = lo.player_inputs(rows, self.positions[self.positions["season"] == season])
+        input_opts, team_opts = lo.split_options(self.optimizer_options)
+        bat = lo.player_inputs(rows, self.positions[self.positions["season"] == season],
+                               **input_opts)
         bat = bat.merge(rows[["mlbam_id", "team_id", "age"]].drop_duplicates(["mlbam_id", "team_id"]),
                         on=["mlbam_id", "team_id"], how="left")
         ip = pitchers["ip"].astype(float)
         pit = pitchers.assign(rate=pitcher_rate(pitchers), base_ip=ip,
                               starter=pitchers["start_share"] >= ROTATION_MIN_SHARE)
-        res = injury_sim.simulate_season(bat, pit, self.injury_samples.get(season, {}), rep, rpw,
-                                         options=self.optimizer_options,
-                                         n_sims=self.injury_sims, seed=season).set_index("team_id")
+        if self.injury_probs is not None:
+            bat = self._with_il_probs(bat, season, "batter")
+            pit = self._with_il_probs(pit, season, "pitcher")
+        res, players = injury_sim.simulate_season(
+            bat, pit, self.injury_samples.get(season, {}), rep, rpw,
+            options=team_opts, n_sims=self.injury_sims, seed=season,
+            cap=self.sim_cap, leverage=self.leverage, players=True)
+        res = res.set_index("team_id")
         self.sim_sd[season] = res["sd"]
+        self.sim_allocations[(season, as_of)] = players
+        self._players[(season, as_of)] = {
+            "batting": players["batting"].groupby(["team_id", "mlbam_id"], as_index=False)
+            [["pa", "war"]].sum(),
+            "pitching": players["pitching"].groupby(["team_id", "mlbam_id"], as_index=False)
+            [["ip", "war"]].sum()}
+        self._parts[(season, as_of)] = pd.DataFrame({"batting": res["bat"],
+                                                     "pitching": res["pit"]})
         return res["bat"] + res["pit"]
+
+    def _with_il_probs(self, rows: pd.DataFrame, season: int, kind: str) -> pd.DataFrame:
+        """rows with injury_sim.IL_PROBS from `injury_probs` (his kind's mean if he has none).
+        A season without any (2020, never predicted) gets the latest earlier season's mean."""
+        from bucco.models.injury_sim import IL_PROBS
+
+        src = [f"p{k}" for k in range(len(IL_PROBS))]
+        p = self.injury_probs[self.injury_probs["kind"] == kind]
+        this = p[p["season"] == season].drop_duplicates("mlbam_id")
+        if this.empty:
+            earlier = p[p["season"] < season]
+            if earlier.empty:
+                raise ValueError(f"no {kind} injured-list probabilities for {season}")
+            last = int(earlier["season"].max())
+            log.info("%s %d: no injured-list probabilities; using %d's mean", kind, season, last)
+            mean = earlier.loc[earlier["season"] == last, src].mean()
+            return rows.drop(columns=[c for c in IL_PROBS if c in rows]).assign(
+                **dict(zip(IL_PROBS, mean, strict=True)))
+        p = this[["mlbam_id", *src]].rename(columns=dict(zip(src, IL_PROBS, strict=True)))
+        rows = rows.drop(columns=[c for c in IL_PROBS if c in rows]).merge(p, on="mlbam_id",
+                                                                           how="left")
+        mean = p[IL_PROBS].mean()
+        return rows.fillna({c: mean[c] for c in IL_PROBS})
 
     def _optimized_pitching(self, pitchers: pd.DataFrame) -> pd.DataFrame:
         """Each pitcher's innings and WAR (by team and pool) as shared out by the staff optimizer

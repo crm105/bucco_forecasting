@@ -13,7 +13,10 @@ staff optimizer's for `marcel_staff_optimized`. For Marcel, rosters and the unsi
 from the Steamer file; every number is Marcel's. For `marcel_ml_hitter_pa`, whose forecast takes
 hitters' learned PA as given, the lineup optimizer still decides who plays where, but no rostered
 hitter gets more PA than the learned model expects (`pa_cap`), so the page follows the forecast's
-playing time.
+playing time. For `marcel_ml_il_sim`, whose forecast averages lineups and staffs over simulated
+injured-list draws (bucco.models.injury_sim), the page shows those averages: each batter's mean PA
+at each position and each pitcher's mean innings in the rotation and the bullpen; free agents are
+still valued by re-optimizing the team's lineup once.
 """
 
 from __future__ import annotations
@@ -47,7 +50,7 @@ DIVISIONS = {
 MODEL_SOURCE = {"steamer_optimized": "steamer", "steamer": "steamer", "depth_chart": "zips",
                 "marcel_park_optimized": "marcel_park_fielding",
                 "marcel_staff_optimized": "marcel_staff", "marcel_ml_pitchers": "marcel_ml",
-                "marcel_ml_hitter_pa": "marcel_ml_pa"}
+                "marcel_ml_hitter_pa": "marcel_ml_pa", "marcel_ml_il_sim": "marcel_ml_il"}
 # Marcel source -> (aging, what rates are shrunk toward, park-neutral, fielding from Steamer
 # and ZiPS, pitcher innings, availability from Opening Day 40-man status, weight of minor-league
 # PA, rookies from minor-league history, weight of minor-league batters faced[, pitchers' runs
@@ -61,17 +64,24 @@ MARCEL_SETTINGS = {"marcel_park": (True, "fitted", True, False, "marcel", *_NONE
 # the learned models' Marcel inputs add our own Statcast fielding (STAFF_SETTINGS)
 MARCEL_SETTINGS["marcel_ml"] = (*MARCEL_SETTINGS["marcel_staff"], True)
 MARCEL_SETTINGS["marcel_ml_pa"] = MARCEL_SETTINGS["marcel_ml"]
+MARCEL_SETTINGS["marcel_ml_il"] = MARCEL_SETTINGS["marcel_ml"]
 # sources with learned pitcher innings and rates (ml.pitchers)
-ML_PITCHERS = {"marcel_ml", "marcel_ml_pa"}
-ML_HITTERS = {"marcel_ml_pa"}   # learned hitter PA (ml.hitters), each one's cap in the lineup
-STAFF_OPTIMIZED = {"marcel_staff", "marcel_ml", "marcel_ml_pa"}   # innings: staff optimizer
-LEVERAGE_SOURCES = {"marcel_ml", "marcel_ml_pa"}  # closer and setup WAR weighted (STAFF_SETTINGS)
+ML_PITCHERS = {"marcel_ml", "marcel_ml_pa", "marcel_ml_il"}
+# learned hitter PA (ml.hitters), each one's cap in the lineup
+ML_HITTERS = {"marcel_ml_pa", "marcel_ml_il"}
+STAFF_OPTIMIZED = {"marcel_staff", "marcel_ml", "marcel_ml_pa", "marcel_ml_il"}
+# closer and setup WAR weighted (STAFF_SETTINGS)
+LEVERAGE_SOURCES = {"marcel_ml", "marcel_ml_pa", "marcel_ml_il"}
+# lineups and staffs averaged over injured-list draws: taken from the model's own run
+SIMULATED = {"marcel_ml_il"}
 # lineup optimizer settings by source, as in the models (default: the absolute curve)
 OPTIMIZER_OPTIONS = {"marcel_staff": lo.RELATIVE, "marcel_ml": lo.RELATIVE,
-                     "marcel_ml_pa": lo.RELATIVE}
+                     "marcel_ml_pa": lo.RELATIVE,
+                     "marcel_ml_il": {**lo.RELATIVE, "dh_age": lo.DH_AGE_CREDIT}}
 # whose preseason rosters Marcel is put on, by source (default Steamer's); the unsigned list is
 # always Steamer's players with no team, less anyone on those rosters
-MARCEL_ROSTERS = {"marcel_staff": "mlb", "marcel_ml": "mlb", "marcel_ml_pa": "mlb"}
+MARCEL_ROSTERS = {"marcel_staff": "mlb", "marcel_ml": "mlb", "marcel_ml_pa": "mlb",
+                  "marcel_ml_il": "mlb"}
 UNSIGNED_SOURCE = "steamer"
 SPOTS = ["Rotation", "Bullpen", *lo.POSITIONS]      # rows of the position comparison
 STRONG_RANK = 10          # a spot ranked this high or better is a strength
@@ -274,7 +284,7 @@ def free_agent_batters(team_inputs: pd.DataFrame, unsigned: pd.DataFrame,
     lose the most PA. `off_position` flags a player the optimizer puts mostly at a position he
     did not play last season (worth a second look). `options`: lineup optimizer settings.
     """
-    options = options or {}
+    input_opts, options = lo.split_options(options)
     cols = ["name", "mlbam_id", "gain", "pa", "where", "natives", "off_position", "wrc_plus",
             "war600", "proj_war", "proj_pa", "losers"]
     if unsigned.empty:
@@ -285,7 +295,7 @@ def free_agent_batters(team_inputs: pd.DataFrame, unsigned: pd.DataFrame,
     before = lo.optimize_team(team_inputs, rep_runs, runs_per_win, **options)
     rows = []
     for r in pool.itertuples(index=False):
-        one = lo.player_inputs(pd.DataFrame([r._asdict()]), positions)
+        one = lo.player_inputs(pd.DataFrame([r._asdict()]), positions, **input_opts)
         if one.empty:
             continue
         change = compare_lineups(team_inputs, rep_runs, runs_per_win, add=one, before=before,
@@ -317,7 +327,8 @@ def best_pair(fa: pd.DataFrame, unsigned: pd.DataFrame, team_inputs: pd.DataFram
         return None
     picks = unsigned[unsigned["mlbam_id"].isin([first["mlbam_id"], second["mlbam_id"]])] \
         .assign(team_id=team_id)
-    both = lo.player_inputs(picks, positions)
+    input_opts, options = lo.split_options(options)
+    both = lo.player_inputs(picks, positions, **input_opts)
     change = compare_lineups(team_inputs, rep_runs, runs_per_win, add=both, options=options)
     return {"names": [first["name"], second["name"]], "gain": change.gain,
             "separate": float(first["gain"] + second["gain"])}
@@ -355,12 +366,14 @@ def free_agent_pitchers(unsigned: pd.DataFrame, pitchers: pd.DataFrame, team_id:
 
 # ---- player rows --------------------------------------------------------------------------
 def marcel_rows(source: str, season: int, path=DUCKDB_PATH,
-                projections_dir: Path = INPUT_DIR) -> tuple[pd.DataFrame, ...]:
+                projections_dir: Path = INPUT_DIR,
+                staff_alloc: pd.DataFrame | None = None) -> tuple[pd.DataFrame, ...]:
     """Our Marcel projections in the player_projections column names: (batters, pitchers,
     unsigned batters, unsigned pitchers). Team pitchers carry the depth chart's (or, for
     STAFF_OPTIMIZED sources, the staff optimizer's) innings and WAR, as in the forecast;
     unsigned pitchers their own. For ML_HITTERS sources, hitters carry the learned PA, and
-    those the model predicts (the rostered ones) a pa_cap at it."""
+    those the model predicts (the rostered ones) a pa_cap at it. `staff_alloc`: the staffs'
+    innings (see `staff_rows`) instead of optimizing them."""
     from bucco.models import depth_chart as dc
     from bucco.models.player_inputs import marcel_projections, marcel_rosters, on_rosters
 
@@ -383,7 +396,8 @@ def marcel_rows(source: str, season: int, path=DUCKDB_PATH,
     batters = on_rosters(bat_all, roster, "batter")
     team_pit = on_rosters(pit_all, roster, "pitcher")
     if source in STAFF_OPTIMIZED:
-        pitchers = staff_rows(team_pit, so.LEVERAGE if source in LEVERAGE_SOURCES else None)
+        pitchers = staff_rows(team_pit, so.LEVERAGE if source in LEVERAGE_SOURCES else None,
+                              staff_alloc)
     else:
         charts = [dc.build_pitcher_depth_chart(g) for _, g in team_pit.groupby("team_id")]
         pitchers = pd.concat(charts, ignore_index=True) if charts else team_pit.iloc[0:0]
@@ -402,18 +416,20 @@ def marcel_rows(source: str, season: int, path=DUCKDB_PATH,
 
 
 def staff_rows(team_pit: pd.DataFrame,
-               leverage: tuple[float, float] | None = None) -> pd.DataFrame:
+               leverage: tuple[float, float] | None = None,
+               alloc: pd.DataFrame | None = None) -> pd.DataFrame:
     """Team pitchers with the staff optimizer's innings and WAR (as in the forecast), one row
     per pitcher: role is the pool (SP rotation, RP relief) he throws most of his innings in,
     sp_ip and rp_ip his innings in each. With `leverage` (closer, setup weights), each team's
     closer and setup men (staff_optimizer.leverage_tiers) are marked in `leverage` and their
-    relief WAR is weighted as in the forecast's team WAR."""
+    relief WAR is weighted as in the forecast's team WAR. `alloc` (team_id, mlbam_id, pool, ip,
+    war; for example the mean over injury draws): use it instead of optimizing the staffs."""
     from bucco.models.depth_chart_model import pitcher_rate
     from bucco.models.staff_optimizer import leverage_tiers, optimize_staffs
 
-    ip = team_pit["ip"].astype(float)
-    alloc = optimize_staffs(team_pit.assign(rate=pitcher_rate(team_pit),
-                                            base_ip=ip))
+    if alloc is None:
+        ip = team_pit["ip"].astype(float)
+        alloc = optimize_staffs(team_pit.assign(rate=pitcher_rate(team_pit), base_ip=ip))
     alloc = alloc[alloc["mlbam_id"] >= 0]
     by_pool = alloc.pivot_table(index=["team_id", "mlbam_id"], columns="pool", values="ip",
                                 aggfunc="sum").fillna(0.0)
@@ -433,10 +449,11 @@ def staff_rows(team_pit: pd.DataFrame,
 
 
 def projection_rows(source: str, season: int, path=DUCKDB_PATH,
-                    projections_dir: Path = INPUT_DIR) -> tuple[pd.DataFrame, ...]:
+                    projections_dir: Path = INPUT_DIR,
+                    staff_alloc: pd.DataFrame | None = None) -> tuple[pd.DataFrame, ...]:
     """(batters, pitchers, unsigned batters, unsigned pitchers) for one source and season."""
     if source in MARCEL_SETTINGS:
-        return marcel_rows(source, season, path, projections_dir)
+        return marcel_rows(source, season, path, projections_dir, staff_alloc)
     proj = _query("select * from marts.player_projections where source = ? and season = ? "
                   "and team_id is not null and mlbam_id is not null", [source, season], path)
     return (proj[proj["player_type"] == "batter"], proj[proj["player_type"] == "pitcher"],
@@ -477,6 +494,17 @@ def free_agent_park_fit(mlbam_ids, batters: pd.DataFrame, team_id: int, season: 
 
 
 # ---- the whole outlook -------------------------------------------------------------------
+def simulated_allocations(model: str, season: int) -> dict[str, pd.DataFrame]:
+    """The model's mean lineups and staffs over its injury draws (PlayerData.sim_allocations):
+    {"batting": team_id, mlbam_id, player_name, position, pa, war; "pitching": team_id,
+    mlbam_id, player_name, pool, ip, war}."""
+    from bucco.models import REGISTRY
+
+    data = REGISTRY[model]().data
+    data.team_war(season)
+    return data.sim_allocations[(season, None)]
+
+
 def build_outlook_data(team: str = "PIT", season: int | None = None,
                        model: str = "steamer_optimized", as_of: str | None = None,
                        path=DUCKDB_PATH, projections_dir: Path = INPUT_DIR) -> dict:
@@ -494,13 +522,16 @@ def build_outlook_data(team: str = "PIT", season: int | None = None,
         season = int(seasons["s"].iloc[0])
     forecast, as_of = forecast_table(model, season, as_of, abbr, path)
 
-    batters, pitchers, fa_bat_pool, fa_pit_pool = projection_rows(source, season, path,
-                                                                  projections_dir)
+    sim = simulated_allocations(model, season) if source in SIMULATED else None
+    batters, pitchers, fa_bat_pool, fa_pit_pool = projection_rows(
+        source, season, path, projections_dir, None if sim is None else sim["pitching"])
     positions = _query("select mlbam_id, position, games from marts.player_position_games "
                        "where season = ?", [season], path)
     options = OPTIMIZER_OPTIONS.get(source, {})
     alloc, inputs = lo.optimize_league(batters, positions, **options)
     rpw, rep = alloc.attrs["runs_per_win"], alloc.attrs["rep_runs"]
+    if sim is not None:         # the forecast's lineups: means over the injury draws
+        alloc = sim["batting"]
 
     table = spot_war(alloc, pitchers, abbr)
     bat = table[list(lo.POSITIONS)].sum(axis=1)

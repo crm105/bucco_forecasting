@@ -82,56 +82,102 @@ def established_rows(batters: pd.DataFrame, pitchers: pd.DataFrame,
     return pd.concat([b, p], ignore_index=True)
 
 
+IL_PROBS = [f"il_p{k}" for k in range(6)]     # per-player injured-list bins (ml.injuries)
+
+
+def _availability(rows: pd.DataFrame, groups: np.ndarray, samples: dict[str, np.ndarray],
+                  n_sims: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+    """(draws (n_sims, players), expected availability (players)). From each player's own
+    injured-list probabilities (IL_PROBS, bucco.models.ml.injuries) where the rows carry them,
+    else from his group's empirical draws (1 for a group without any)."""
+    n = len(rows)
+    if all(c in rows for c in IL_PROBS):
+        from bucco.models.ml import injuries
+
+        probs = rows[IL_PROBS].to_numpy(dtype=float)
+        return injuries.draw_availability(probs, n_sims, rng), \
+            injuries.expected_availability(probs)
+    a, mean = np.ones((n_sims, n)), np.ones(n)
+    for g in sorted(set(groups)):
+        if g in samples:
+            m = groups == g
+            a[:, m] = rng.choice(samples[g], size=(n_sims, int(m.sum())))
+            mean[m] = samples[g].mean()
+    return a, mean
+
+
 def _team(args) -> dict:
-    """Mean and sd of one team's batting and pitching WAR over the draws."""
-    team_id, bat, pit, samples, rep, rpw, options, n_sims, seed = args
+    """Mean and sd of one team's batting and pitching WAR over the draws, and each player's
+    mean PA by position and innings by pool, with their WAR (replacement level included)."""
+    team_id, bat, pit, samples, rep, rpw, options, n_sims, seed, cap, leverage = args
     rng = np.random.default_rng(seed)
     first = pit.iloc[0]
     rep_sp, rep_rp, prpw = (float(first[c]) for c in ("sp_rep_per_ip", "rp_rep_per_ip",
                                                       "runs_per_win"))
     pen = float(first["start_penalty"]) if "start_penalty" in pit else 0.0
-    bgroup, pgroup = batter_group(bat["age"]), pitcher_group(pit["starter"])
-
-    def draw(groups):
-        a, mean = np.ones(len(groups)), np.ones(len(groups))
-        for g in set(groups):
-            if g in samples:
-                m = groups == g
-                a[m] = rng.choice(samples[g], size=int(m.sum()))
-                mean[m] = samples[g].mean()
-        return a, mean
-
+    ab, mb = _availability(bat, batter_group(bat["age"]), samples, n_sims, rng)
+    ap, mp = _availability(pit, pitcher_group(pit["starter"]), samples, n_sims, rng)
+    capacity_pa = np.minimum(bat["proj_pa"].to_numpy() / mb, MAX_PA)
+    bat = bat.assign(fill_ok=bat["proj_pa"] < lo.FILL_PART_TIME)    # part-time by his projection
     caps = np.where(pit["starter"].to_numpy(), so.MAX_SP_IP, so.MAX_RP_IP)
-    out = []
-    for _ in range(n_sims):
-        ab, mb = draw(bgroup)
-        ap, mp = draw(pgroup)
-        b = bat.assign(proj_pa=np.minimum(bat["proj_pa"] / mb, MAX_PA) * ab)
-        p = pit.assign(base_ip=np.minimum(pit["base_ip"] / mp, caps) * ap)
-        bw = lo.optimize_team(b, rep, rpw, **options)["war"].sum()
-        pw = so.optimize_staff(p, rep_sp, rep_rp, prpw, start_penalty=pen)["war"].sum()
-        out.append((bw, pw))
+    capacity_ip = np.minimum(pit["base_ip"].to_numpy() / mp, caps)
+    out, bat_rows, pit_rows = [], [], []
+    for d in range(n_sims):
+        b = bat.assign(proj_pa=capacity_pa * ab[d], pa_cap=MAX_PA * ab[d],
+                       pa_hard=MAX_PA * ab[d])
+        if cap is not None:
+            b["pa_cap"] = np.minimum(b["pa_cap"], cap * b["proj_pa"])
+        p = pit.assign(base_ip=capacity_ip * ap[d], ip_cap=caps * ap[d])
+        ba = lo.optimize_team(b, rep, rpw, **options)
+        pa = so.optimize_staff(p, rep_sp, rep_rp, prpw, start_penalty=pen).assign(team_id=team_id)
+        lev = float(so.leverage_war(pa, leverage).sum()) if leverage else 0.0
+        out.append((ba["war"].sum(), pa["war"].sum() + lev))
+        bat_rows.append(ba)
+        pit_rows.append(pa)
     a = np.array(out)
+
+    def mean(frames, by, cols):
+        m = pd.concat(frames).groupby(by, as_index=False)[cols].sum()
+        m[cols] = m[cols] / n_sims
+        return m.assign(team_id=team_id)
+
     return {"team_id": team_id, "bat": a[:, 0].mean(), "pit": a[:, 1].mean(),
-            "sd": a.sum(axis=1).std()}
+            "sd": a.sum(axis=1).std(),
+            "batting": mean(bat_rows, ["mlbam_id", "player_name", "position"], ["pa", "war"]),
+            "pitching": mean(pit_rows, ["mlbam_id", "player_name", "pool"], ["ip", "war"])}
 
 
 def simulate_season(bat_inputs: pd.DataFrame, pitchers: pd.DataFrame,
                     samples: dict[str, np.ndarray], rep: float, rpw: float,
                     options: dict | None = None, n_sims: int = N_SIMS, seed: int = 0,
-                    workers: int | None = None) -> pd.DataFrame:
+                    workers: int | None = None, cap: float | None = None,
+                    leverage: tuple[float, float] | None = None, players: bool = False):
     """team_id, bat, pit, sd: mean team WAR over `n_sims` injury draws, teams re-optimized.
 
     bat_inputs: lineup_optimizer.player_inputs rows with team_id and age. pitchers: staff
-    optimizer rows (rate, base_ip, age, starter, start_share, league constants, team_id)."""
+    optimizer rows (rate, base_ip, age, starter, start_share, league constants, team_id). Rows
+    carrying IL_PROBS draw from them (`_availability`); `samples` (group -> draws) otherwise.
+    Each player's healthy capacity is his projection over his expected availability, so a draw
+    at that availability gives back his projection; time on the list is a hard limit (at most
+    MAX_PA, or his innings cap, times his drawn availability). `cap`: no batter gets more than this many
+    times his drawn PA anchor (None: only MAX_PA). `leverage`: (closer, setup) weights on each
+    draw's best relievers (staff_optimizer.leverage_war), added to pitching. With `players`,
+    also returns {"batting": team_id, mlbam_id, player_name, position, pa, war; "pitching":
+    team_id, mlbam_id, player_name, pool, ip, war}: means over the draws (replacement level as
+    mlbam_id -1, as the optimizers give it)."""
     jobs = [(int(t), bat_inputs[bat_inputs["team_id"] == t].reset_index(drop=True),
              pitchers[pitchers["team_id"] == t].reset_index(drop=True), samples, rep, rpw,
-             options or {}, n_sims, seed * 1000 + int(t))
+             options or {}, n_sims, seed * 1000 + int(t), cap, leverage)
             for t in sorted(set(bat_inputs["team_id"]) & set(pitchers["team_id"]))]
-    workers = workers or min(8, os.cpu_count() or 1)
+    workers = (workers or int(os.environ.get("BUCCO_SIM_WORKERS", "0"))   # fewer on a small machine
+               or min(8, os.cpu_count() or 1))
     if workers == 1:
         rows = [_team(j) for j in jobs]
     else:
         with ProcessPoolExecutor(workers) as pool:
             rows = list(pool.map(_team, jobs))
-    return pd.DataFrame(rows)
+    teams = pd.DataFrame([{k: r[k] for k in ("team_id", "bat", "pit", "sd")} for r in rows])
+    if not players:
+        return teams
+    return teams, {part: pd.concat([r[part] for r in rows], ignore_index=True)
+                   for part in ("batting", "pitching")}

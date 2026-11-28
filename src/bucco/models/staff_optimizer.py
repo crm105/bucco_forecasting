@@ -101,7 +101,8 @@ def optimize_staff(pitchers: pd.DataFrame, rep_sp: float, rep_rp: float, runs_pe
     """Best innings by pitcher and pool (SP, RP) for one team.
 
     pitchers: mlbam_id, player_name, rate (runs above average per inning), base_ip, age,
-    starter (bool), optionally start_share (default: 1 for starters, 0 otherwise). rep_sp,
+    starter (bool), optionally start_share (default: 1 for starters, 0 otherwise) and ip_cap
+    (most innings he can throw, below MAX_SP_IP or MAX_RP_IP). rep_sp,
     rep_rp: replacement-level runs per inning credited in the rotation and in relief.
     start_penalty: runs per inning a pure reliever loses by starting (see the module notes). Returns one row per pitcher-pool with ip and war; replacement-level innings
     appear with mlbam_id -1 and 0 WAR.
@@ -121,6 +122,8 @@ def optimize_staff(pitchers: pd.DataFrame, rep_sp: float, rep_rp: float, runs_pe
         value = np.maximum(p["rate"].astype(float).to_numpy() + rep_sp, MIN_VALUE)
         cs = cs * value / REFERENCE_VALUE
     caps = np.where(starter, MAX_SP_IP, MAX_RP_IP)
+    if "ip_cap" in p:                       # e.g. time lost to injury (bucco.models.injury_sim)
+        caps = np.minimum(caps, p["ip_cap"].astype(float).fillna(np.inf).to_numpy())
     k = round(MAX_SP_IP / step)
     segs = np.full((n, k), -1e3)           # steps past a pitcher's cap are never worth filling
     for i in range(n):

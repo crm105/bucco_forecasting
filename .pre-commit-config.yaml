@@ -4,4 +4,6 @@ repos:
     hooks:
     -   id: check-yaml
     -   id: end-of-file-fixer
+        exclude: \.patch$
     -   id: trailing-whitespace
+        exclude: \.patch$          # a patch's blank context lines are a single space

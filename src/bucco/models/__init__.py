@@ -7,6 +7,7 @@ from bucco.models.naive import ConstantModel, PersistenceModel
 from bucco.models.player_inputs import (
     make_depth_chart_model,
     make_marcel_ml_hitter_pa_model,
+    make_marcel_ml_il_sim_model,
     make_marcel_ml_pitchers_model,
     make_marcel_park_model,
     make_marcel_park_optimized_model,
@@ -35,6 +36,7 @@ REGISTRY = {
     "marcel_staff_optimized": make_marcel_staff_optimized_model,
     "marcel_ml_pitchers": make_marcel_ml_pitchers_model,
     "marcel_ml_hitter_pa": make_marcel_ml_hitter_pa_model,
+    "marcel_ml_il_sim": make_marcel_ml_il_sim_model,
 }
 
 __all__ = [
@@ -49,6 +51,7 @@ __all__ = [
     "make_blend_optimized_model",
     "make_depth_chart_model",
     "make_marcel_ml_hitter_pa_model",
+    "make_marcel_ml_il_sim_model",
     "make_marcel_ml_pitchers_model",
     "make_marcel_park_model",
     "make_marcel_park_optimized_model",

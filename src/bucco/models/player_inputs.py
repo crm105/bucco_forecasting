@@ -417,6 +417,8 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      pitcher_roster: str | None = None, ml_hitters: bool = False,
                      statcast_fielding: bool = False,
                      leverage: tuple[float, float] | None = None,
+                     il_model: bool = False, sim_cap: float | None = None,
+                     dh_age: float = 0.0, roster_fill: float | None = None,
                      path=DUCKDB_PATH) -> PlayerData:
     """Our own Marcel projections on each team's preseason roster.
 
@@ -439,7 +441,12 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     with `ml_pitchers` take that roster's learned innings. `ml_hitters`: hitters' PA from the
     learned model (bucco.models.ml.hitters; `bucco fit-ml --targets hitters`), from its first
     predicted season on (earlier seasons are dropped). `leverage`: (closer, setup) weights on
-    the best relievers' WAR in team WAR (PlayerData; staff_optimizer.leverage_war)."""
+    the best relievers' WAR in team WAR (PlayerData; staff_optimizer.leverage_war). `il_model`:
+    with `injury_sims`, each player's injured-list time is drawn from his own learned
+    probabilities (bucco.models.ml.injuries; `bucco fit-ml --targets injuries`) instead of his
+    group's; `sim_cap`: in the draws, no batter gets more than this many times his drawn PA
+    anchor (PlayerData). `dh_age`, `roster_fill`: lineup optimizer settings (DH credit per year of
+    age, bench players filling replacement-level PA; bucco.models.lineup_optimizer)."""
     components = (tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS)
                   if pitcher_components else None)
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
@@ -468,10 +475,26 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
         batters = with_park_fit(batters, path=path)
     return PlayerData(batters, pitchers, positions, source="Marcel", playing_time=playing_time,
                       matchups=matchups, pitcher_playing_time=pitcher_playing_time,
-                      optimizer_options=lo.RELATIVE if relative_fatigue else None,
+                      optimizer_options=_optimizer_options(relative_fatigue, dh_age, roster_fill),
                       injury_sims=injury_sims, leverage=leverage,
                       injury_samples=injury_samples(batters, pitchers, path)
-                      if injury_sims else None)
+                      if injury_sims and not il_model else None,
+                      injury_probs=_il_predictions() if il_model else None, sim_cap=sim_cap)
+
+
+def _optimizer_options(relative: bool, dh_age: float, roster_fill: float | None) -> dict | None:
+    opts = dict(lo.RELATIVE) if relative else {}
+    if dh_age:
+        opts["dh_age"] = dh_age
+    if roster_fill is not None:
+        opts["roster_fill"] = roster_fill
+    return opts or None
+
+
+def _il_predictions() -> pd.DataFrame:
+    from bucco.models.ml import injuries
+
+    return injuries.load_predictions()
 
 
 def make_marcel_park_model() -> DepthChartModel:
@@ -538,6 +561,23 @@ def make_marcel_ml_hitter_pa_model() -> DepthChartModel:
     offense from the learned model too. From 2012, the first season the PA model predicts."""
     return DepthChartModel(load_marcel_data("as_given", ml_pitchers=True, ml_hitters=True,
                                             **STAFF_SETTINGS), name="marcel_ml_hitter_pa")
+
+
+IL_SIMS = 50          # injury draws per team-season for the learned injured-list simulation
+
+
+def make_marcel_ml_il_sim_model() -> DepthChartModel:
+    """Factory for the registry: `marcel_ml_hitter_pa`'s rates and learned playing time, with
+    each player's healthy capacity (learned PA or innings over his expected availability) and
+    injured-list time drawn from his own learned probabilities (bucco.models.ml.injuries), the
+    lineup and staff optimizers re-run in each of IL_SIMS draws; each batter capped at his drawn
+    PA anchor; aging hitters credited at DH (lineup_optimizer.DH_AGE_CREDIT). Bench players
+    filling replacement-level PA (roster_fill) were tried and left out: worse on every score.
+    See docs/R&D/il_model.md."""
+    return DepthChartModel(load_marcel_data("optimized", ml_pitchers=True, ml_hitters=True,
+                                            injury_sims=IL_SIMS, il_model=True, sim_cap=1.0,
+                                            dh_age=lo.DH_AGE_CREDIT, **STAFF_SETTINGS),
+                           name="marcel_ml_il_sim")
 
 
 def make_marcel_parkfit_model() -> DepthChartModel:

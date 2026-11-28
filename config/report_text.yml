@@ -103,3 +103,7 @@ model_labels:
   marcel_ml_hitter_pa: >-
     Marcel with learned models (our own player projections; hitters' PA and offense, pitchers'
     innings and rates from learned models with Statcast inputs; pitching staffs optimized)
+  marcel_ml_il_sim: >-
+    Marcel with learned models and injury draws (our own player projections and learned playing
+    time; each player's injured-list time drawn from a learned injury model, lineups and
+    pitching staffs re-optimized in each simulated season)
