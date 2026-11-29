@@ -452,7 +452,13 @@ def staff_rows(team_pit: pd.DataFrame,
         totals.loc[tiers.index, "leverage"] = tiers["tier"]
     totals = totals.reset_index().rename(columns={"ip": "innings_pitched"})
     keep = team_pit.drop(columns=["ip", "war", "role"]).drop_duplicates(["team_id", "mlbam_id"])
-    return totals.merge(keep, on=["team_id", "mlbam_id"], how="left")
+    out = totals.merge(keep, on=["team_id", "mlbam_id"], how="left")
+    if "player_name" in alloc:          # pitchers in `alloc` but not `team_pit` (minor-league depth)
+        names = alloc.groupby(["team_id", "mlbam_id"])["player_name"].first()
+        idx = pd.MultiIndex.from_frame(out[["team_id", "mlbam_id"]])
+        out["player_name"] = out["player_name"].fillna(pd.Series(names.reindex(idx).to_numpy(),
+                                                                 index=out.index))
+    return out
 
 
 def projection_rows(source: str, season: int, path=DUCKDB_PATH,

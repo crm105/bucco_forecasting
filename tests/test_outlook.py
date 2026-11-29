@@ -225,3 +225,12 @@ def test_outlook_values_players_at_the_models_own_positions(monkeypatch):
     out = od.model_positions("fake_sim", 2027)
     assert out.to_dict("records") == [{"mlbam_id": 1, "position": "3B", "games": 97.2},
                                       {"mlbam_id": 2, "position": "CF", "games": 140.0}]
+
+
+def test_staff_rows_name_pitchers_only_the_simulated_staff_has():
+    team_pit = pd.DataFrame({"team_id": [1], "mlbam_id": [10], "player_name": ["Ace"],
+                             "ip": [180.0], "war": [3.0], "role": ["SP"], "fip": [3.1]})
+    alloc = pd.DataFrame({"team_id": [1, 1], "mlbam_id": [10, 20], "player_name": ["Ace", "Kid"],
+                          "pool": ["SP", "RP"], "ip": [180.0, 20.0], "war": [3.0, 0.1]})
+    out = od.staff_rows(team_pit, alloc=alloc).set_index("mlbam_id")
+    assert out.loc[10, "player_name"] == "Ace" and out.loc[20, "player_name"] == "Kid"

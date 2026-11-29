@@ -522,8 +522,22 @@ def _with_org_depth(batters, pitchers, all_batters, all_pitchers, roster, ml_hit
     if ml_pitchers:
         from bucco.models.ml import pitchers as mlp
         dp = mlp.apply(dp, mlp.load_predictions("mlb_org"))
-    return (pd.concat([batters.assign(depth=False), db.assign(depth=True)], ignore_index=True),
-            pd.concat([pitchers.assign(depth=False), dp.assign(depth=True)], ignore_index=True))
+    with duckdb.connect(str(path), read_only=True) as con:     # minor leaguers' rows may lack names
+        names = con.sql("select mlbam_id, player_name as people_name "
+                        "from staging.stg_mlb__people").df().drop_duplicates("mlbam_id")
+
+    def named(rows):
+        rows = rows.merge(names, on="mlbam_id", how="left")
+        if "player_name" not in rows:
+            rows["player_name"] = None
+        rows["player_name"] = rows["player_name"].fillna(rows.pop("people_name")) \
+            .fillna(rows["mlbam_id"].astype(str))
+        return rows
+
+    return (pd.concat([batters.assign(depth=False), named(db).assign(depth=True)],
+                      ignore_index=True),
+            pd.concat([pitchers.assign(depth=False), named(dp).assign(depth=True)],
+                      ignore_index=True))
 
 
 def _optimizer_options(relative: bool, dh_age: float, roster_fill: float | None) -> dict | None:
@@ -620,12 +634,13 @@ def make_marcel_ml_il_sim_model() -> DepthChartModel:
     PA anchor; where hitters play from the learned position model (bucco.models.ml.positions).
     PA and innings are reconciled to team totals in each draw rather than optimized
     (bucco.models.reconcile): hitters at their predicted positions, pitchers in the rotation and
-    bullpen by their projected starts. See docs/R&D/il_model.md, docs/R&D/positions.md and
-    docs/R&D/reconcile.md."""
+    bullpen by their projected starts. Each organization's minor-league depth joins its team and
+    fills only the room the 40-man leaves (org_depth). See docs/R&D/il_model.md,
+    docs/R&D/positions.md, docs/R&D/reconcile.md and docs/R&D/org_depth.md."""
     settings = {**STAFF_SETTINGS, "pitcher_playing_time": "reconciled"}
     return DepthChartModel(load_marcel_data("reconciled", ml_pitchers=True, ml_hitters=True,
                                             injury_sims=IL_SIMS, il_model=True, sim_cap=1.0,
-                                            ml_positions=True, **settings),
+                                            ml_positions=True, org_depth=True, **settings),
                            name="marcel_ml_il_sim")
 
 

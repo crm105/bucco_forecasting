@@ -51,3 +51,36 @@ Only the team's own minor-league depth can be projected on Opening Day.
 
 The rate errors are scored on projected players who played enough, which now includes the
 prospects, whose minor-league-based rates are noisier; it is not the same set of players.
+
+## Adopted (2026-11-29)
+
+`marcel_ml_il_sim` now includes organization depth: record RMSE 9.382 on 2012-2026; 2027 Pirates
+82.2 wins (10th; 81.5 before), second base 179 PA to replacement level (304). Depth players'
+names come from the people table, since minor leaguers' Marcel rows may lack them. The
+outlook's free-agent screen still values signings against the 40-man only, so a signing's
+"loses time" is mostly replacement level where the forecast now has depth players.
+
+## Why Steamer still leads in 2022-2026
+
+Team WAR error by part, 2022-2026 (centered by season; the parts add up to the total):
+
+| | Steamer | Ours |
+| --- | --- | --- |
+| Rates | 8.31 | **7.35** |
+| Playing time | **4.14** | 4.16 |
+| Unprojected players | **0.69** | 1.29 |
+| Total | **8.86** | 9.08 |
+| Rate x playing-time interaction, share of total variance | **-10%** | +12% |
+
+Our rates are much better and playing time is level, but our rate and playing-time errors add up
+where Steamer's offset: when we overrate a team's players we also give them too much playing
+time (the PA model gives more PA to players it projects to be better, and underperformers lose
+time in-season), while Steamer's playing time comes from FanGraphs' depth charts, whose misses
+run against its rate misses. In squared error, rates save us about 15 against Steamer,
+unprojected players cost about 1, and the interaction costs about 18. The Rockies are the
+clearest case (rates +8.4, playing time +2.1 against Steamer's +2.8 and -0.5) and, with the
+Giants, account for more than all of our extra squared error in those seasons.
+
+A 50/50 blend of our record forecast with Steamer's scores 9.313 on 2012-2026 and 9.333 on
+2022-2026, better than either. Rescaling our forecasts' spread with a walk-forward calibration
+slope did not help (9.42-9.44).
