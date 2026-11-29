@@ -50,7 +50,8 @@ log = logging.getLogger(__name__)
 MIN_TRAIN_SEASONS = 2          # earlier seasons of projections needed to fit the line
 THEORY_SLOPE = 1.0 / GAMES     # win percentage per WAR if the line cannot be fit: 1 win per WAR
 SHORTENED_GAMES = 150          # a team-season with fewer games is left out of the fit (2020)
-PLAYING_TIME = ("depth_chart", "as_given", "optimized")
+PLAYING_TIME = ("depth_chart", "as_given", "optimized", "reconciled")
+ALLOCATED = ("optimized", "reconciled")   # shared out per team (bucco.models.reconcile)
 # Median team totals above these mean a file lists every player with his own playing time
 # rather than sharing a team's out (real teams: about 6,200 PA and 1,450 IP). Such a file is
 # run through the depth chart even in `as_given` mode.
@@ -176,11 +177,13 @@ class PlayerData:
         pitchers = self._visible(self.pitchers, season, as_of).dropna(subset=["team_id"])
         if batters.empty or pitchers.empty:
             raise ValueError(f"no {self.source} player projections for {season}")
-        if self.injury_sims and self.playing_time == "optimized" \
-                and self.pitcher_playing_time == "optimized":
+        if self.injury_sims and self.playing_time in ALLOCATED \
+                and self.pitcher_playing_time in ALLOCATED:
             return self._simulated(batters, pitchers, season, as_of)
         if self.playing_time == "optimized":
             bat_players = self._optimized_batting(batters, season)
+        elif self.playing_time == "reconciled":
+            bat_players = self._reconciled_batting(batters, season)
         elif self._as_given(batters, "pa", RAW_LIST_PA, season):
             bat_players = batters[["team_id", "mlbam_id", "pa", "war"]]
         else:
@@ -190,8 +193,10 @@ class PlayerData:
             bat_players = chart[["team_id", "mlbam_id", "allocated", "scaled_war"]].rename(
                 columns={"allocated": "pa", "scaled_war": "war"})
         lev = None
-        if self.pitcher_playing_time == "optimized":
-            pit_players = self._optimized_pitching(pitchers)
+        if self.pitcher_playing_time in ALLOCATED:
+            pit_players = (self._optimized_pitching(pitchers)
+                           if self.pitcher_playing_time == "optimized"
+                           else self._reconciled_pitching(pitchers))
             if self.leverage:
                 from bucco.models.staff_optimizer import leverage_war
                 lev = leverage_war(pit_players, self.leverage)
@@ -227,6 +232,28 @@ class PlayerData:
                                          **self.optimizer_options)
         return allocations
 
+    def _reconciled_batting(self, batters: pd.DataFrame, season: int) -> pd.DataFrame:
+        """Each batter's PA and WAR by team and position, reconciled to team totals at his
+        predicted positions (bucco.models.reconcile)."""
+        from bucco.models import lineup_optimizer as lo
+        from bucco.models.reconcile import reconcile_league
+
+        rows = batters.rename(columns={"pa": "plate_appearances"})
+        if "fld_runs" not in rows:
+            rows["fld_runs"] = np.nan
+        rpw, rep = lo.war_scale(rows)
+        positions = self.positions[self.positions["season"] == season]
+        bat = lo.player_inputs(rows, positions)
+        return reconcile_league(bat, positions, rep, rpw)
+
+    def _reconciled_pitching(self, pitchers: pd.DataFrame) -> pd.DataFrame:
+        """Each pitcher's innings and WAR by team and pool, reconciled to the rotation and
+        bullpen totals (bucco.models.reconcile)."""
+        from bucco.models.reconcile import reconcile_staffs
+
+        return reconcile_staffs(pitchers.assign(rate=pitcher_rate(pitchers),
+                                                base_ip=pitchers["ip"].astype(float)))
+
     def _simulated(self, batters: pd.DataFrame, pitchers: pd.DataFrame, season: int,
                    as_of: date | None = None) -> pd.Series:
         """Team WAR as the mean over injury draws, with lineups and staffs re-optimized in each
@@ -251,10 +278,15 @@ class PlayerData:
         if self.injury_probs is not None:
             bat = self._with_il_probs(bat, season, "batter")
             pit = self._with_il_probs(pit, season, "pitcher")
+        if self.playing_time == "reconciled":
+            from bucco.models.reconcile import position_shares
+            bat = bat.join(position_shares(bat, self.positions[self.positions["season"] == season]))
         res, players = injury_sim.simulate_season(
             bat, pit, self.injury_samples.get(season, {}), rep, rpw,
             options=team_opts, n_sims=self.injury_sims, seed=season,
-            cap=self.sim_cap, leverage=self.leverage, players=True)
+            cap=self.sim_cap, leverage=self.leverage, players=True,
+            reconcile=(self.playing_time == "reconciled",
+                       self.pitcher_playing_time == "reconciled"))
         res = res.set_index("team_id")
         self.sim_sd[season] = res["sd"]
         self.sim_allocations[(season, as_of)] = players

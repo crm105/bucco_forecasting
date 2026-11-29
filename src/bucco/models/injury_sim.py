@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from bucco.models import lineup_optimizer as lo
+from bucco.models import reconcile as rc
 from bucco.models import staff_optimizer as so
 
 GROUPS = ("bat_young", "bat_old", "sp", "rp")
@@ -109,7 +110,7 @@ def _availability(rows: pd.DataFrame, groups: np.ndarray, samples: dict[str, np.
 def _team(args) -> dict:
     """Mean and sd of one team's batting and pitching WAR over the draws, and each player's
     mean PA by position and innings by pool, with their WAR (replacement level included)."""
-    team_id, bat, pit, samples, rep, rpw, options, n_sims, seed, cap, leverage = args
+    team_id, bat, pit, samples, rep, rpw, options, n_sims, seed, cap, leverage, recon = args
     rng = np.random.default_rng(seed)
     first = pit.iloc[0]
     rep_sp, rep_rp, prpw = (float(first[c]) for c in ("sp_rep_per_ip", "rp_rep_per_ip",
@@ -128,8 +129,11 @@ def _team(args) -> dict:
         if cap is not None:
             b["pa_cap"] = np.minimum(b["pa_cap"], cap * b["proj_pa"])
         p = pit.assign(base_ip=capacity_ip * ap[d], ip_cap=caps * ap[d])
-        ba = lo.optimize_team(b, rep, rpw, **options)
-        pa = so.optimize_staff(p, rep_sp, rep_rp, prpw, start_penalty=pen).assign(team_id=team_id)
+        ba = (rc.reconcile_team(b, rep, rpw) if recon[0]
+              else lo.optimize_team(b, rep, rpw, **options))
+        pa = (rc.reconcile_staff(p, rep_sp, rep_rp, prpw, start_penalty=pen) if recon[1]
+              else so.optimize_staff(p, rep_sp, rep_rp, prpw, start_penalty=pen))
+        pa = pa.assign(team_id=team_id)
         lev = float(so.leverage_war(pa, leverage).sum()) if leverage else 0.0
         out.append((ba["war"].sum(), pa["war"].sum() + lev))
         bat_rows.append(ba)
@@ -151,7 +155,8 @@ def simulate_season(bat_inputs: pd.DataFrame, pitchers: pd.DataFrame,
                     samples: dict[str, np.ndarray], rep: float, rpw: float,
                     options: dict | None = None, n_sims: int = N_SIMS, seed: int = 0,
                     workers: int | None = None, cap: float | None = None,
-                    leverage: tuple[float, float] | None = None, players: bool = False):
+                    leverage: tuple[float, float] | None = None, players: bool = False,
+                    reconcile: tuple[bool, bool] = (False, False)):
     """team_id, bat, pit, sd: mean team WAR over `n_sims` injury draws, teams re-optimized.
 
     bat_inputs: lineup_optimizer.player_inputs rows with team_id and age. pitchers: staff
@@ -164,10 +169,11 @@ def simulate_season(bat_inputs: pd.DataFrame, pitchers: pd.DataFrame,
     draw's best relievers (staff_optimizer.leverage_war), added to pitching. With `players`,
     also returns {"batting": team_id, mlbam_id, player_name, position, pa, war; "pitching":
     team_id, mlbam_id, player_name, pool, ip, war}: means over the draws (replacement level as
-    mlbam_id -1, as the optimizers give it)."""
+    mlbam_id -1, as the optimizers give it). `reconcile`: (batting, pitching) shared out in each
+    draw by bucco.models.reconcile instead of the optimizers (batting needs its SHARES columns)."""
     jobs = [(int(t), bat_inputs[bat_inputs["team_id"] == t].reset_index(drop=True),
              pitchers[pitchers["team_id"] == t].reset_index(drop=True), samples, rep, rpw,
-             options or {}, n_sims, seed * 1000 + int(t), cap, leverage)
+             options or {}, n_sims, seed * 1000 + int(t), cap, leverage, tuple(reconcile))
             for t in sorted(set(bat_inputs["team_id"]) & set(pitchers["team_id"]))]
     workers = (workers or int(os.environ.get("BUCCO_SIM_WORKERS", "0"))   # fewer on a small machine
                or min(8, os.cpu_count() or 1))
