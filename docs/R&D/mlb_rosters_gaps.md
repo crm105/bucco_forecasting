@@ -65,3 +65,19 @@ refitted (holdouts within noise of before: hitter PA 144.86, innings 37.11). `ma
 All within noise (t 0.4). `bucco evaluate` from 2016: hitter PA 79.20 to 78.64, pitcher IP 20.09
 to 19.94; team WAR total 9.13 against Steamer's 9.14 (record 9.49 against 9.60 on those
 seasons). 2027 Pirates 81.2 wins (10th).
+
+## International signings (borrowed projections): not adopted
+
+Opening Day 40-man players with no MLB or minor-league history (signings from Japan, Korea and
+Cuba: about 24 hitters and 63 pitchers over 2012-2026) get no projection of ours.
+`load_marcel_data(borrow_unprojected=...)` gives them the mean of Steamer's and ZiPS's:
+
+| | 2012-26 record RMSE |
+| --- | --- |
+| Without (frontier, refitted) | 9.395 |
+| Borrowed as given (before the refit; frontier then 9.382) | 9.398 |
+| Borrowed, scaled walk-forward by earlier signings' actual over projected playing time and WAR | 9.428 (5 of 14 better, t +1.5) |
+
+Borrowed hitters came in at 27.5 WAR against 39.1 projected; pitchers 50.0 against 47.0. Left
+off; an `international_signing` flag in the learned models would need these rows first, and
+contract value (not in our data) is likely the better signal.

@@ -425,7 +425,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      statcast_fielding: bool = False, ml_fielding: bool = False,
                      ml_positions: bool = False, leverage: tuple[float, float] | None = None,
                      il_model: bool = False, sim_cap: float | None = None,
-                     org_depth: bool = False, borrow_unprojected: bool = False,
+                     org_depth: bool = False, borrow_unprojected: bool | str = False,
                      dh_age: float = 0.0, roster_fill: float | None = None,
                      path=DUCKDB_PATH) -> PlayerData:
     """Our own Marcel projections on each team's preseason roster.
@@ -463,7 +463,8 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     pitchers --roster mlb_org`); reconciled playing time gives them only the room the 40-man
     leaves (bucco.models.reconcile). `borrow_unprojected`: Opening Day 40-man players we cannot
     project (no MLB or minor-league history: signings from Japan, Korea and Cuba) get the mean of
-    Steamer's and ZiPS's projections, marked `borrowed`."""
+    Steamer's and ZiPS's projections, marked `borrowed`; "calibrated" also scales their playing
+    time and WAR by how earlier seasons' borrowed players did against them (`_calibrate`)."""
     components = (tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS)
                   if pitcher_components else None)
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
@@ -494,7 +495,8 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
         batters = batters[batters["season"] >= mlh.FIRST_PREDICTED]
         pitchers = pitchers[pitchers["season"] >= mlh.FIRST_PREDICTED]
     if borrow_unprojected:
-        batters, pitchers = _with_borrowed(batters, pitchers, roster, p_roster, path)
+        batters, pitchers = _with_borrowed(batters, pitchers, roster, p_roster, path,
+                                           calibrate=borrow_unprojected == "calibrated")
     if org_depth:
         batters, pitchers = _with_org_depth(batters, pitchers, all_batters, all_pitchers, roster,
                                             ml_hitters, ml_pitchers, path)
@@ -512,7 +514,36 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
 BORROW_SOURCES = ("steamer", "zips")
 
 
-def _with_borrowed(batters, pitchers, roster, p_roster, path=DUCKDB_PATH):
+CALIBRATION_MIN_SEASONS = 3     # earlier seasons of borrowed players before scaling them
+
+
+def _calibrate(rows: pd.DataFrame, part: str, volume: str, path=DUCKDB_PATH) -> pd.DataFrame:
+    """Borrowed `rows` with playing time scaled by earlier seasons' actual over projected playing
+    time, and WAR (with the runs that make it up) by actual over projected WAR, both summed over
+    every borrowed player of the same part (batting or pitching) in seasons before (2020 left
+    out), once there are CALIBRATION_MIN_SEASONS of them; walk-forward."""
+    with duckdb.connect(str(path), read_only=True) as con:
+        act = con.execute("select season, mlbam_id, sum(playing_time) as act_pt, "
+                          "sum(war) as act_war from marts.player_team_seasons where part = ? "
+                          "group by 1, 2", [part]).df()
+    x = rows.merge(act, on=["season", "mlbam_id"], how="left").fillna({"act_pt": 0.0,
+                                                                       "act_war": 0.0})
+    out = rows.copy()
+    runs = [c for c in ("off_runs", "def_runs", "fld_runs", "bsr", "runs") if c in out]
+    for season in sorted(out["season"].unique()):
+        past = x[(x["season"] < season) & (x["season"] != 2020)]
+        if past["season"].nunique() < CALIBRATION_MIN_SEASONS:
+            continue
+        pt = past["act_pt"].sum() / past[volume].sum()
+        war = past["act_war"].sum() / past["war"].sum() if past["war"].sum() > 0 else 1.0
+        m = out["season"] == season
+        out.loc[m, volume] = out.loc[m, volume] * pt
+        out.loc[m, ["war", *runs]] = out.loc[m, ["war", *runs]] * war
+    return out
+
+
+def _with_borrowed(batters, pitchers, roster, p_roster, path=DUCKDB_PATH,
+                   calibrate: bool = False):
     """`batters` and `pitchers` with rows for Opening Day 40-man players who have none: the mean
     of BORROW_SOURCES' projections (each source's row with the most playing time), on the team
     of the roster. Pitchers' runs per inning are backed out of the projected WAR with our own
@@ -558,6 +589,10 @@ def _with_borrowed(batters, pitchers, roster, p_roster, path=DUCKDB_PATH):
     p["role"] = p["start_share"].ge(0.5).map({True: "SP", False: "RP"})
     p = p.assign(age=age, availability=1.0, borrowed=True)
     p = p[[c for c in pitchers.columns if c in p.columns] + ["borrowed"]]
+    if calibrate:
+        b = _calibrate(b, "batting", "pa", path)
+        p = _calibrate(p, "pitching", "ip", path)
+        p["runs_per_ip"] = p["runs"] / p["ip"].where(p["ip"] > 0)
     return (pd.concat([batters.assign(borrowed=False), b], ignore_index=True),
             pd.concat([pitchers.assign(borrowed=False), p], ignore_index=True))
 
