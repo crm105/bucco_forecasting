@@ -210,3 +210,18 @@ def test_staff_rows_follow_a_given_allocation():
     assert rows.loc[10, "innings_pitched"] == 125.0 and rows.loc[10, "sp_ip"] == 120.0
     assert rows.loc[11, "role"] == "RP" and rows.loc[11, "war"] == pytest.approx(1.2)
     assert -1 not in rows.index
+
+
+def test_outlook_values_players_at_the_models_own_positions(monkeypatch):
+    from bucco import models
+
+    pos = pd.DataFrame({"season": [2026, 2027, 2027], "mlbam_id": [1, 1, 2],
+                        "position": ["SS", "3B", "CF"], "games": [150.0, 97.2, 140.0]})
+
+    class Model:
+        data = type("Data", (), {"positions": pos})()
+
+    monkeypatch.setitem(models.REGISTRY, "fake_sim", lambda: Model())
+    out = od.model_positions("fake_sim", 2027)
+    assert out.to_dict("records") == [{"mlbam_id": 1, "position": "3B", "games": 97.2},
+                                      {"mlbam_id": 2, "position": "CF", "games": 140.0}]

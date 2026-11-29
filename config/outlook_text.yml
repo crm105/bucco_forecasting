@@ -175,16 +175,19 @@ source_labels:
     ZiPS; innings from our staff optimizer)
   marcel_ml: >-
     Our own Marcel with learned pitcher innings and rates (aging, history-based shrinkage,
-    park-adjusted; fielding from Steamer and ZiPS; innings from our staff optimizer)
+    park-adjusted; fielding from our learned Statcast fielding model, Steamer and ZiPS where
+    there is none; innings from our staff optimizer)
   marcel_ml_pa: >-
     Our own Marcel with learned models (hitters' PA and offense, pitchers' innings and rates,
-    with Statcast inputs; aging, history-based shrinkage, park-adjusted; fielding from Statcast
-    fielding run value, Steamer and ZiPS where there is none; innings from our staff optimizer)
+    with Statcast inputs; aging, history-based shrinkage, park-adjusted; fielding from our
+    learned Statcast fielding model, Steamer and ZiPS where there is none; innings from our
+    staff optimizer)
   marcel_ml_il: >-
     Our own Marcel with learned models (hitters' PA and offense, pitchers' innings and rates,
     with Statcast inputs; each player's injured-list time drawn from a learned injury model and
-    lineups and staffs re-optimized in each of 50 simulated seasons; fielding from Statcast
-    fielding run value, Steamer and ZiPS where there is none)
+    lineups and staffs re-optimized in each of 50 simulated seasons; fielding from our learned
+    Statcast fielding model, Steamer and ZiPS where there is none; where hitters can play from
+    a learned position model)
 
 # Sentences that depend on where the projections come from. Each source needs all five:
 # pitching (positions intro), rate and pitchers (leaders note), division (division note),
@@ -250,7 +253,8 @@ source_notes:
     division: "pitching from the staff optimizer"
     unsigned: >-
       Players the Steamer file lists with no team are unsigned; every number here is our own
-      projection; fielding is our Statcast projection where a player has Statcast fielding,
+      projection; fielding is our learned Statcast projection where a player has Statcast
+      fielding,
       otherwise the average of Steamer's and ZiPS's projected defense. Unsigned pitchers are shown at their own
       baseline innings, with learned rates.
   marcel_ml_pa:
@@ -271,7 +275,8 @@ source_notes:
     division: "pitching from the staff optimizer"
     unsigned: >-
       Players the Steamer file lists with no team are unsigned; every number here is our own
-      projection; fielding is our Statcast projection where a player has Statcast fielding,
+      projection; fielding is our learned Statcast projection where a player has Statcast
+      fielding,
       otherwise the average of Steamer's and ZiPS's projected defense. Unsigned hitters are shown at Marcel's
       PA, unsigned pitchers at their own baseline innings, with learned rates.
     list: "the Steamer file"
@@ -295,8 +300,10 @@ source_notes:
     division: "pitching from the simulated staffs"
     unsigned: >-
       Players the Steamer file lists with no team are unsigned; every number here is our own
-      projection; fielding is our Statcast projection where a player has Statcast fielding,
+      projection; fielding is our learned Statcast projection where a player has Statcast
+      fielding,
       otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
-      re-optimizing the lineup once, without injury draws: unsigned hitters at Marcel's PA,
+      re-optimizing the lineup once, without injury draws, at the positions they played last
+      season (the learned position model covers rostered players only): unsigned hitters at Marcel's PA,
       unsigned pitchers at their own baseline innings, with learned rates.
     list: "the Steamer file"

@@ -35,6 +35,7 @@ from bucco.models import lineup_optimizer as lo
 from bucco.models import marcel
 from bucco.models import staff_optimizer as so
 from bucco.models.base import GAMES
+from bucco.models.player_inputs import staff_projection_settings
 from bucco.models.scenario import compare_lineups, unsigned_players
 from bucco.models.schedule import neutral_from_adjusted
 
@@ -61,8 +62,8 @@ MARCEL_SETTINGS = {"marcel_park": (True, "fitted", True, False, "marcel", *_NONE
                    "marcel_staff": (True, "fitted", True, True, "baseline", "absolute", 0.5,
                                     True, 0.5, tuple(marcel.COMPONENT_REG_BF[p]
                                                      for p in marcel.COMPONENTS), "mlb")}
-# the learned models' Marcel inputs add our own Statcast fielding (STAFF_SETTINGS)
-MARCEL_SETTINGS["marcel_ml"] = (*MARCEL_SETTINGS["marcel_staff"], True)
+# the learned models' Marcel inputs, as the models build them (STAFF_SETTINGS: our own fielding)
+MARCEL_SETTINGS["marcel_ml"] = staff_projection_settings()
 MARCEL_SETTINGS["marcel_ml_pa"] = MARCEL_SETTINGS["marcel_ml"]
 MARCEL_SETTINGS["marcel_ml_il"] = MARCEL_SETTINGS["marcel_ml"]
 # sources with learned pitcher innings and rates (ml.pitchers)
@@ -505,6 +506,17 @@ def simulated_allocations(model: str, season: int) -> dict[str, pd.DataFrame]:
     return data.sim_allocations[(season, None)]
 
 
+def model_positions(model: str, season: int, path=DUCKDB_PATH) -> pd.DataFrame:
+    """Where the model's lineup optimizer lets each hitter play (mlbam_id, position, games):
+    its own positions table (PlayerData.positions: learned shares for its rostered hitters with
+    ml_positions, last season's games for everyone else), so the team's inputs and the free
+    agents are valued as in the forecast."""
+    from bucco.models import REGISTRY
+
+    pos = REGISTRY[model]().data.positions
+    return pos.loc[pos["season"] == season, ["mlbam_id", "position", "games"]]
+
+
 def build_outlook_data(team: str = "PIT", season: int | None = None,
                        model: str = "steamer_optimized", as_of: str | None = None,
                        path=DUCKDB_PATH, projections_dir: Path = INPUT_DIR) -> dict:
@@ -523,10 +535,12 @@ def build_outlook_data(team: str = "PIT", season: int | None = None,
     forecast, as_of = forecast_table(model, season, as_of, abbr, path)
 
     sim = simulated_allocations(model, season) if source in SIMULATED else None
+    positions = model_positions(model, season, path) if source in SIMULATED else None
     batters, pitchers, fa_bat_pool, fa_pit_pool = projection_rows(
         source, season, path, projections_dir, None if sim is None else sim["pitching"])
-    positions = _query("select mlbam_id, position, games from marts.player_position_games "
-                       "where season = ?", [season], path)
+    if positions is None:
+        positions = _query("select mlbam_id, position, games from marts.player_position_games "
+                           "where season = ?", [season], path)
     options = OPTIMIZER_OPTIONS.get(source, {})
     alloc, inputs = lo.optimize_league(batters, positions, **options)
     rpw, rep = alloc.attrs["runs_per_win"], alloc.attrs["rep_runs"]
