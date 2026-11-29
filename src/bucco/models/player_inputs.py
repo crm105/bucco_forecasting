@@ -547,12 +547,13 @@ STAFF_SETTINGS = {"aging": True, "prior": "fitted", "park": True, "fielding": Tr
                   "availability": "absolute", "milb": mle.MILB_WEIGHT, "milb_rookies": True,
                   "relative_fatigue": True, "milb_pitching": mle.PITCHER_MILB_WEIGHT,
                   "pitcher_components": True, "roster_source": "mlb", "statcast_fielding": True,
-                  "ml_fielding": False, "leverage": so.LEVERAGE}
+                  "ml_fielding": True, "leverage": so.LEVERAGE}
 
 
 def staff_projection_settings() -> tuple:
     """`marcel_projections` arguments of STAFF_SETTINGS (the learned models' Marcel inputs:
-    marcel_staff_optimized's, with our own Statcast fielding), in order."""
+    marcel_staff_optimized's, with our own fielding: learned from 2021, Statcast fielding
+    run value weighted 3:2:1 before), in order."""
     s = STAFF_SETTINGS
     return (s["aging"], s["prior"], s["park"], s["fielding"], s["innings"], s["availability"],
             s["milb"], s["milb_rookies"], s["milb_pitching"],
@@ -563,8 +564,9 @@ def staff_projection_settings() -> tuple:
 def make_marcel_ml_pitchers_model() -> DepthChartModel:
     """Factory for the registry: `marcel_staff_optimized` with pitchers' innings and rates from
     the learned models (bucco.models.ml.pitchers), through the staff optimizer; hitters as in
-    marcel_staff_optimized but with our own fielding projection from Statcast fielding run value
-    where a hitter has some (from 2017; STAFF_SETTINGS)."""
+    marcel_staff_optimized but with our own fielding projection where a hitter has Statcast
+    fielding (the learned model from 2021, bucco.models.ml.fielding; the 3:2:1 weighted average
+    from 2017; STAFF_SETTINGS)."""
     return DepthChartModel(load_marcel_data("optimized", ml_pitchers=True, **STAFF_SETTINGS),
                            name="marcel_ml_pitchers")
 
@@ -585,12 +587,14 @@ def make_marcel_ml_il_sim_model() -> DepthChartModel:
     each player's healthy capacity (learned PA or innings over his expected availability) and
     injured-list time drawn from his own learned probabilities (bucco.models.ml.injuries), the
     lineup and staff optimizers re-run in each of IL_SIMS draws; each batter capped at his drawn
-    PA anchor; aging hitters credited at DH (lineup_optimizer.DH_AGE_CREDIT). Bench players
-    filling replacement-level PA (roster_fill) were tried and left out: worse on every score.
-    See docs/R&D/il_model.md."""
+    PA anchor; aging hitters credited at DH (lineup_optimizer.DH_AGE_CREDIT); where hitters can
+    play from the learned position model (bucco.models.ml.positions) instead of last season's
+    games. Bench players filling replacement-level PA (roster_fill) were tried and left out:
+    worse on every score. See docs/R&D/il_model.md and docs/R&D/positions.md."""
     return DepthChartModel(load_marcel_data("optimized", ml_pitchers=True, ml_hitters=True,
                                             injury_sims=IL_SIMS, il_model=True, sim_cap=1.0,
-                                            dh_age=lo.DH_AGE_CREDIT, **STAFF_SETTINGS),
+                                            dh_age=lo.DH_AGE_CREDIT, ml_positions=True,
+                                            **STAFF_SETTINGS),
                            name="marcel_ml_il_sim")
 
 

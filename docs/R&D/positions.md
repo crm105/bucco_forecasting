@@ -1,4 +1,4 @@
-# Learned positions: tried, kept unused (2026-11-28)
+# Learned positions (2026-11-28)
 
 ## The question
 
@@ -82,12 +82,63 @@ Better in 9 of 14 seasons (one tied); the largest gain is 2021 (54.9% to 60.2%),
 Better in 5 of 14 seasons (t +0.2); with the learned fielding as well, 9.390. The 2027 forecast
 moves 0.13 wins per team on average (most: CHC −0.7).
 
+## Where the optimizer puts players
+
+The same 4,664 hitters (50+ games next season and 50+ optimizer PA in both runs), each method's
+shares of his games against the actual ones:
+
+| | Main position right | Pooled | Games misplaced | Squared error | DH share |
+| --- | --- | --- | --- | --- | --- |
+| Last season's shares | 75.0% | 83.3% | **24.3%** | 0.201 | 7.0% |
+| Learned shares | **75.3%** | **84.2%** | 26.5% | **0.164** | 7.4% |
+| Optimizer, last season's positions | 71.3% | 78.6% | 32.9% | 0.355 | 9.2% |
+| Optimizer, learned positions | 72.4% | 79.0% | 31.7% | 0.339 | 8.8% |
+| Actual | | | | | 7.7% |
+
+The optimizer places hitters worse than last season's positions in 13 of 14 seasons. It moves
+17.6% of games off last season's main position and is right on 26% of those moves, where
+staying would have been right on 47%. The worst: hitters who caught 20+ games put behind the
+plate (1B to C, 110 player-seasons, right 7% against 83% for staying; LF and RF to C, 5–8%),
+catchers moved to first (15% against 70%), and too much DH. Infield and outfield moves come out
+about even. Most of these change a player's value by a few runs, and every team is treated the
+same way, so little of it reaches team WAR; it is an optimizer-track error, not a forecast one.
+
+## Fielding after a move
+
+The optimizer turns a hitter's fielding at his main position into fielding elsewhere with the
+switch matrix (`SwitchMatrix`, a difficulty fit from Statcast OAA, capped at the
+positional-adjustment gap) and a selection penalty at positions he has not played. For hitters
+who did move (300+ PA, 60%+ of their fielding games at one position, catchers aside), fielding
+runs per 600 PA at the new position:
+
+| Projection | Group | Players | No change | Switch matrix | Switch + selection |
+| --- | --- | --- | --- | --- | --- |
+| Weighted average, 2017–2026 | Stayed | 1,256 | 5.84 | | |
+| | Moved | 305 | **6.95** | 9.44 | 10.34 |
+| | Moved to a position new to him | 198 | **6.97** | 9.40 | 10.78 |
+| Learned, 2021–2026 | Stayed | 806 | 5.68 | | |
+| | Moved | 216 | **6.37** | 9.16 | 10.28 |
+
+Hitters teams move keep their fielding relative to the new position's average; the matrix
+charges them too much (bias +1.1, +2.8 to +4.5 with the selection penalty), most for moves up
+the spectrum: LF to CF −11.1 projected, +3.0 actual; RF to CF −12.7, +2.4; 1B to 3B −15.3, −1.2;
+2B to SS −6.2, +4.5. The matrix and the penalty are right as a cost on moves the optimizer
+invents (without them it sends corner outfielders to third), wrong for moves teams make. A
+joint model of position-specific fielding is not needed for this; the next step would be to
+drop the switch change and selection penalty at positions the learned model predicts.
+
 ## Findings
 
 - A better forecast of where players play, but it hardly changes what the optimizer does with
   them: a moved anchor or an extra position changes a player's defensive value by a few runs at
   most, and the optimizer already moves players between positions with the fitted switch costs.
   Team WAR and the record do not improve; playing time gets slightly worse.
-- Kept unused (`ml_positions` off). Worth retrying if the optimizer starts to use positions more
-  directly (for example a prior toward the predicted shares), or with inputs that see moves
-  coming (teams' depth charts, spring position news, a new signing at his position).
+- Adopted in `marcel_ml_il_sim` anyway (2026-11-28, refitted on the learned fielding; player
+  scores unchanged): it is the better forecast of where hitters play, and the team outlook
+  now shows lineups at believable positions (no outfielders at second base). Forecast with
+  learned fielding and positions: record RMSE 9.396 (9.386 before), WAR per 600 1.81, PA
+  81.53, team batting WAR 6.39. The outlook values the team and its free agents at the
+  model's own positions (`outlook_data.model_positions`); free agents keep last season's.
+- Worth more if the optimizer uses the shares more directly (a prior toward them; no switch
+  cost at predicted positions, above), or with inputs that see moves coming (teams' depth
+  charts, spring position news, a new signing at his position).
