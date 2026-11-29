@@ -99,6 +99,39 @@ def with_statcast(rows: pd.DataFrame, kind: str, path=None) -> pd.DataFrame:
     return out
 
 
+HOME_PARK = ["hp_runs", "hp_hr", "hp_so", "hp_1b", "hp_2b", "hp_3b", "hp_ubb"]
+_PARK_EVENTS = {"hp_runs": "pf_runs", "hp_hr": "pf_hr", "hp_so": "pf_so", "hp_1b": "pf_singles",
+                "hp_2b": "pf_doubles", "hp_3b": "pf_triples", "hp_ubb": "pf_ubb"}
+
+
+def with_home_park(rows: pd.DataFrame, kind: str, path=None) -> pd.DataFrame:
+    """`rows` (season, mlbam_id, ...) with the log park factors (HOME_PARK) of the ballpark his
+    preseason team (player_inputs.marcel_rosters("mlb_org"): Opening Day 40-man or minor-league
+    depth) plays in that season, through the season before (marts.park_factors at the same
+    ballpark; the schedule says which ballpark, so it is known before Opening Day). Missing for
+    a player on no preseason roster or a team in a new ballpark."""
+    import duckdb
+
+    from bucco.config import DUCKDB_PATH
+    from bucco.models.player_inputs import marcel_rosters
+
+    path = path or DUCKDB_PATH
+    roster = marcel_rosters("mlb_org", path)
+    roster = roster.loc[roster["player_type"] == kind, ["season", "mlbam_id", "team_id"]] \
+        .drop_duplicates(["season", "mlbam_id"])
+    with duckdb.connect(str(path), read_only=True) as con:
+        parks = con.sql("select hp.season, hp.team_id, "
+                        + ", ".join(f"ln(pf.{c}) as {k}" for k, c in _PARK_EVENTS.items())
+                        + " from intermediate.int__team_home_parks hp join marts.park_factors pf "
+                        "on pf.team_id = hp.team_id and pf.season = hp.season - 1 "
+                        "and pf.venue_id = hp.venue_id").df()
+    parks = parks.drop_duplicates(["season", "team_id"])
+    x = rows.merge(roster, on=["season", "mlbam_id"], how="left", suffixes=("", "_hp"))
+    team = "team_id_hp" if "team_id_hp" in x else "team_id"
+    x = x.merge(parks.rename(columns={"team_id": team}), on=["season", team], how="left")
+    return x.drop(columns=["team_id_hp"], errors="ignore")
+
+
 def opening_day(rows: pd.DataFrame, status: pd.DataFrame) -> pd.DataFrame:
     """Opening Day flags this season and last (status: season, mlbam_id, il_group, one row per
     40-man player): on the 40-man, on the 60-day or a short injured list. Last season's are

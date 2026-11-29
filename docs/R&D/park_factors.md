@@ -135,3 +135,15 @@ within a team, and what it changes is within noise.
 
 Adopted for our own projections: `marcel_park` and `marcel_park_optimized` are the best
 own-projection models (9.89). Steamer stays the model of record.
+
+## Home-park inputs to the learned rate models (2026-11-29): no gain
+
+The Rockies' pitchers were projected 0.19 runs per 9 too well (others -0.01), mostly home runs:
+their park-neutral home-run runs worsen by about 1 per 700 batters faced on arrival and improve
+by about 2 on leaving, against everyone else. The pitcher rate and hitter offense models were
+refitted with the log factors of the player's preseason team's ballpark for the target season
+(`core.with_home_park`: runs, home runs, strikeouts, singles, doubles, triples, walks; through
+the season before, same ballpark): pitcher rate RMSE 0.763 to 0.762, Rockies bias +0.19 to +0.17;
+hitter offense 16.193 to 16.188, Rockies +0.41 to +0.38. One extreme ballpark is too few rows for
+the trees. Not adopted (`home_park=False`); the Giants' team overrating is not in player rates
+at all (their hitters -1.75 runs per 600, pitchers about 0).

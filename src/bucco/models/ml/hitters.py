@@ -41,6 +41,7 @@ import pandas as pd
 from bucco.config import CACHE_DIR, DUCKDB_PATH
 from bucco.models.ml.core import (
     FIRST_MILB_SEASON,
+    HOME_PARK,
     LEVEL,
     OPENING_DAY,
     SHORTENED,
@@ -49,6 +50,7 @@ from bucco.models.ml.core import (
     score,
     statcast_features,
     walk_forward,
+    with_home_park,
     with_il,
     with_statcast,
 )
@@ -227,13 +229,16 @@ def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, roster_source: str = "mlb",
-                 offense: bool = True) -> pd.DataFrame:
+                 offense: bool = True, pa: bool = True,
+                 home_park: bool = False) -> pd.DataFrame:
     """Fit both models walk-forward for every season from FIRST_PREDICTED to the upcoming one and
     save season, mlbam_id, ml_pa (rostered hitters) and ml_off600 to `out` (None: don't save).
     Holdout scores (each against our pipeline's PA or Marcel's rate) are in .attrs["scores"].
     `roster_source`: whose rosters the PA model learns on ("mlb": Opening Day 40-man; "mlb_org":
     plus each organization's minor-league depth). `offense`: False keeps the saved offense
-    predictions (PREDICTIONS), which do not depend on the roster."""
+    predictions (PREDICTIONS), which do not depend on the roster; `pa`: False keeps the saved PA
+    predictions. `home_park`: the offense model also gets his preseason team's home-park factors
+    (core.with_home_park)."""
     from bucco.models.player_inputs import (
         marcel_projections,
         marcel_rosters,
@@ -245,17 +250,26 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, roster_source: str = "mlb",
     upcoming = int(batters["season"].max())
     targets = [t for t in range(FIRST_PREDICTED, upcoming + 1) if t != 2020]
     rate_train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] >= MIN_RATE_PA)]
+    feats = RATE_FEATURES
+    if home_park:
+        rate = with_home_park(rate, "batter", path)
+        rate_train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] >= MIN_RATE_PA)]
+        feats = RATE_FEATURES + HOME_PARK
     if offense:
         log.info("Fitting hitter offense")
-        off = walk_forward(rate_train, rate, RATE_FEATURES, targets, centered=True)
+        off = walk_forward(rate_train, rate, feats, targets, centered=True)
     else:
         off = load_predictions()[["season", "mlbam_id", "ml_off600"]].dropna() \
             .rename(columns={"ml_off600": "pred"})
-    train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
-    log.info("Fitting hitter PA")
-    pred = walk_forward(train, rows, PA_FEATURES, targets, centered=False)
-    pred["pred"] = pred["pred"].clip(lower=0.0)
-    pred = correct_new_bats(pred, rows)
+    if pa:
+        train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
+        log.info("Fitting hitter PA")
+        pred = walk_forward(train, rows, PA_FEATURES, targets, centered=False)
+        pred["pred"] = pred["pred"].clip(lower=0.0)
+        pred = correct_new_bats(pred, rows)
+    else:
+        pred = load_predictions()[["season", "mlbam_id", "ml_pa"]].dropna() \
+            .rename(columns={"ml_pa": "pred"})
     scores = {"offense": score(off, rate[rate["vol"] >= MIN_RATE_PA], centered=True,
                                baseline="marcel_off600"),
               "PA": score(pred, rows, centered=False, baseline="pipe")}
