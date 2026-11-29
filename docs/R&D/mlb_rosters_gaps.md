@@ -48,3 +48,20 @@ time): record RMSE 9.382 to 9.377 (2012-2026). 2023 is worse (10.23 to 10.46) be
 teams whose players came back underperformed: the Yankees with Judge go from 84.7 to 89.7
 projected wins and won 82, the Astros with Valdez 90.7 to 93.7 (90), the Padres with Tatis
 88.6 to 90.0 (82). The rosters are right either way.
+
+## After refitting on the repaired rosters
+
+Hitter PA, pitcher innings, injured-list and position models and both organization-depth models
+refitted (holdouts within noise of before: hitter PA 144.86, innings 37.11). `marcel_ml_il_sim`,
+2012-2026 record RMSE:
+
+| | 2012-19 | 2021-26 | 2012-26 | 2022-26 |
+| --- | --- | --- | --- | --- |
+| Before the repair | 8.891 | 9.999 | 9.382 | 9.535 |
+| Repaired rosters, models not refitted | 8.895 | 9.985 | 9.377 | 9.542 |
+| Repaired and refitted | 8.896 | 10.022 | 9.395 | 9.627 |
+| Steamer | 9.227 | 9.855 | 9.501 | 9.388 |
+
+All within noise (t 0.4). `bucco evaluate` from 2016: hitter PA 79.20 to 78.64, pitcher IP 20.09
+to 19.94; team WAR total 9.13 against Steamer's 9.14 (record 9.49 against 9.60 on those
+seasons). 2027 Pirates 81.2 wins (10th).
