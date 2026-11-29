@@ -52,14 +52,51 @@ injury draws):
 | both reconciled, no draws | **79.74** (-5.8) | **0.22** | **20.38** | 6.39 | 4.72 | 9.01 |
 | both reconciled, injury draws | 80.00 (-6.4) | **0.22** | 20.43 | 6.42 | 4.74 | 9.09 |
 
+## A better pitcher rule (2026-11-29)
+
+Compared with the staff optimizer, the first rule left rotations short: some teams' predicted
+rotation innings ran over 830 and were cut, others fell short and went to replacement level
+(rotation 789-806 innings a team against the optimizer's 817-830), and the optimizer also moved
+about 55 innings a team toward its better pitchers (correlation with rate 0.3-0.45). Variants,
+with reconciled hitters and no injury draws (record RMSE):
+
+| Pitcher rule | 2012-19 | 2021-26 | 2012-26 | Better than the staff optimizer, 12-19 / 21-26 |
+| --- | --- | --- | --- | --- |
+| Staff optimizer | **8.910** | 10.075 | 9.427 | |
+| First rule | 8.952 | 10.081 | 9.452 | 1 of 8 / 3 of 6 |
+| **+ spill: cut innings to the other pool** (kept) | 8.916 | 10.048 | 9.418 | 3 of 8 / 5 of 6 |
+| + spill, tilt 0.1 toward better pitchers | 8.912 | 10.041 | 9.412 | 3 of 8 / 5 of 6 |
+| + spill, tilt 0.2 | 8.917 | 10.029 | 9.410 | 4 of 8 / 5 of 6 |
+| + spill, swingmen fill short rotations | 8.939 | 10.061 | 9.436 | 2 of 8 / 4 of 6 |
+
+The tilt (innings x exp(tilt x runs per 9 above the team's mean), team total kept) was to be
+chosen on 2012-2019; 0.1 won there by 0.004, which is noise, so it stays off (`TILT`). Spill is on
+(`PITCHER_SPILL`), with no setting to tune.
+
+## Adopted as the frontier (2026-11-29)
+
+`marcel_ml_il_sim` now reconciles both sides in each injury draw (with spill). Against the same
+model with both optimizers:
+
+| | Both optimizers | Both reconciled |
+| --- | --- | --- |
+| Record RMSE 2012-26 | 9.396 | 9.410 (7 of 14 better, t +0.35) |
+| 2012-19 / 2021-26 | 8.869 / 10.057 | 8.892 / 10.060 |
+| Hitter PA (bias), PA in WAR | 81.53 (-9.4), 0.24 | **80.00** (-6.4), **0.22** |
+| Pitcher IP (bias), IP in WAR | 20.69 (-2.3), 0.23 | **20.43** (-1.7), **0.22** |
+| Team batting / pitching WAR | 6.39 / 4.71 | 6.42 / 4.70 |
+| 2027 Pirates | 81.7 (12th) | 81.5 (9th) |
+
+A tie on wins, better playing time on both sides, and one rule for both. The outlook values free
+agents by reconciling too (`scenario.compare_lineups(options={"reconcile": True})`): a signing
+now mostly takes replacement-level PA, since teammates keep their learned PA.
+
 ## Findings
 
 - Reconciled hitters tie the optimizer on wins and are better on hitter playing time (value-weighted
   PA error 0.24 to 0.22) with a simpler model: hitters play where the position model predicts and
   the learned fielding is credited there.
-- Reconciled pitchers are worse in 12 of 14 seasons (+0.03 wins) although their innings are closer
-  pitcher by pitcher: the flat 5.1 innings per start split is crude, and the staff optimizer's
-  shift of innings toward the best arms within a team's total matches team pitching value better.
-  A better rotation split (the learned innings by role, or each pitcher's own innings per start)
-  is the next thing to try.
-- Kept as an option, not adopted.
+- Reconciled pitchers under the first rule were worse in 12 of 14 seasons (+0.03 wins), from
+  innings cut at over-full rotations and lost. With the spill rule they beat the staff optimizer
+  without injury draws (9.418 against 9.427) and tie it with them.
+- First kept as an option; adopted with the spill rule (above).

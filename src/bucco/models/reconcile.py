@@ -24,7 +24,8 @@ adjustment, no fielding.
 Pitchers (`reconcile_staff`): each pitcher's innings are split into the rotation and the bullpen
 by his projected starts times the league's innings per start (IP_PER_START, ROTATION_IP over a
 season of starts), the rest in relief. Each pool is scaled down to its total if over
-(ROTATION_IP, BULLPEN_IP); a shortfall goes to replacement level. Value per inning: his rate plus
+(ROTATION_IP, BULLPEN_IP), and the innings cut go to the other pool where it has room (only
+pitchers who can start join the rotation); a shortfall goes to replacement level. Value per inning: his rate plus
 the pool's replacement level plus the staff optimizer's role adjustment (a pitcher loses
 start_penalty x (1 - start share) starting and gains start_penalty x start share relieving).
 
@@ -170,9 +171,30 @@ def rotation_fraction(pitchers: pd.DataFrame) -> np.ndarray:
     return np.clip(np.nan_to_num(frac), 0.0, 1.0)
 
 
+# Pitcher rule options, scored with reconciled hitters and no injury draws (record RMSE
+# 2012-2026; staff optimizer 9.427, no options 9.452; docs/R&D/reconcile.md):
+PITCHER_SPILL = True       # cut innings go to the other pool with room: 9.418 (kept)
+SWING_FILL = False         # a short rotation filled from its swingmen's relief innings: 9.436
+TILT = 0.0                 # innings tilted toward better pitchers (`tilt_innings`): 0.1 gave
+                           # 9.412, a noise-sized gain on the seasons it was chosen on
+
+
+def tilt_innings(ip: np.ndarray, rate: np.ndarray, starter: np.ndarray, tilt: float) -> np.ndarray:
+    """Each pitcher's innings times exp(tilt x his runs per 9 above his team's innings-weighted
+    mean), rescaled so the team's own total is unchanged, at most MAX_SP_IP (MAX_RP_IP for a
+    pitcher who cannot start)."""
+    if not tilt or ip.sum() <= 0:
+        return ip
+    mean = float(np.average(rate, weights=ip))
+    out = ip * np.exp(tilt * 9.0 * (rate - mean))
+    out *= ip.sum() / out.sum()
+    return np.minimum(out, np.where(starter, so.MAX_SP_IP, so.MAX_RP_IP))
+
+
 def reconcile_staff(pitchers: pd.DataFrame, rep_sp: float, rep_rp: float, runs_per_win: float,
                     start_penalty: float = 0.0, rotation_ip: float = so.ROTATION_IP,
-                    bullpen_ip: float = so.BULLPEN_IP) -> pd.DataFrame:
+                    bullpen_ip: float = so.BULLPEN_IP, spill: bool | None = None,
+                    swing: bool | None = None, tilt: float | None = None) -> pd.DataFrame:
     """One team's innings and WAR by pitcher and pool (see the module notes). pitchers: mlbam_id,
     player_name, rate (runs above average per inning), base_ip (his innings: learned, or drawn
     capacity), ip and gs (his projection, for the rotation share), start_share, optionally ip_cap.
@@ -182,16 +204,35 @@ def reconcile_staff(pitchers: pd.DataFrame, rep_sp: float, rep_rp: float, runs_p
     if "ip_cap" in p:
         ip = np.minimum(ip, p["ip_cap"].astype(float).fillna(np.inf).to_numpy())
     ip = np.maximum(ip, 0.0)
+    spill = PITCHER_SPILL if spill is None else spill
+    swing = SWING_FILL if swing is None else swing
+    tilt = TILT if tilt is None else tilt
     frac = rotation_fraction(p)
-    alloc = np.c_[ip * frac, ip * (1.0 - frac)]
-    totals = np.array([rotation_ip, bullpen_ip])
-    have = alloc.sum(axis=0)
-    over = have > totals
-    alloc[:, over] *= totals[over] / have[over]
-    rep_ip = np.maximum(totals - alloc.sum(axis=0), 0.0)
     share = (p["start_share"].astype(float).fillna(0.0).to_numpy() if "start_share" in p
              else frac)
     rate = p["rate"].astype(float).to_numpy()
+    can_start = share >= so.ROTATION_MIN_SHARE
+    ip = tilt_innings(ip, rate, can_start, tilt)
+    totals = np.array([rotation_ip, bullpen_ip])
+    want = np.c_[ip * frac, ip * (1.0 - frac)]
+    alloc = fill_slots(want, totals)
+    if spill:                               # cut innings go to the other pool, where there is room
+        cut = ip - alloc.sum(axis=1)
+        over = want.sum(axis=0) > totals
+        ask = np.zeros_like(alloc)
+        if over[0] and not over[1]:
+            ask[:, 1] = cut                 # anyone can relieve
+        elif over[1] and not over[0]:
+            ask[:, 0] = cut * can_start     # only pitchers who can start join the rotation
+        alloc += fill_slots(ask, np.maximum(totals - alloc.sum(axis=0), 0.0))
+    if swing:                               # swingmen move from relief into a short rotation
+        room = rotation_ip - alloc[:, 0].sum()
+        weight = alloc[:, 1] * share * can_start
+        if room > 1e-6 and weight.sum() > 0:
+            move = np.minimum(alloc[:, 1], room * weight / weight.sum())
+            alloc[:, 0] += move
+            alloc[:, 1] -= move
+    rep_ip = np.maximum(totals - alloc.sum(axis=0), 0.0)
     value = np.c_[rate + rep_sp - start_penalty * (1.0 - share),
                   rate + rep_rp + start_penalty * share]
     war = alloc * value / runs_per_win

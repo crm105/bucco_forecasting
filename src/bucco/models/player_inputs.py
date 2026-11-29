@@ -587,14 +587,15 @@ def make_marcel_ml_il_sim_model() -> DepthChartModel:
     each player's healthy capacity (learned PA or innings over his expected availability) and
     injured-list time drawn from his own learned probabilities (bucco.models.ml.injuries), the
     lineup and staff optimizers re-run in each of IL_SIMS draws; each batter capped at his drawn
-    PA anchor; aging hitters credited at DH (lineup_optimizer.DH_AGE_CREDIT); where hitters can
-    play from the learned position model (bucco.models.ml.positions) instead of last season's
-    games. Bench players filling replacement-level PA (roster_fill) were tried and left out:
-    worse on every score. See docs/R&D/il_model.md and docs/R&D/positions.md."""
-    return DepthChartModel(load_marcel_data("optimized", ml_pitchers=True, ml_hitters=True,
+    PA anchor; where hitters play from the learned position model (bucco.models.ml.positions).
+    PA and innings are reconciled to team totals in each draw rather than optimized
+    (bucco.models.reconcile): hitters at their predicted positions, pitchers in the rotation and
+    bullpen by their projected starts. See docs/R&D/il_model.md, docs/R&D/positions.md and
+    docs/R&D/reconcile.md."""
+    settings = {**STAFF_SETTINGS, "pitcher_playing_time": "reconciled"}
+    return DepthChartModel(load_marcel_data("reconciled", ml_pitchers=True, ml_hitters=True,
                                             injury_sims=IL_SIMS, il_model=True, sim_cap=1.0,
-                                            dh_age=lo.DH_AGE_CREDIT, ml_positions=True,
-                                            **STAFF_SETTINGS),
+                                            ml_positions=True, **settings),
                            name="marcel_ml_il_sim")
 
 

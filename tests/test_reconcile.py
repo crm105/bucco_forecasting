@@ -78,7 +78,8 @@ def test_staff_splits_innings_by_starts_and_fills_each_pool():
                       "base_ip": [180.0, 60.0], "ip": [180.0, 60.0],
                       "gs": [30.0, 0.0], "start_share": [1.0, 0.0]})
     out = rc.reconcile_staff(p, rep_sp=0.1, rep_rp=0.05, runs_per_win=10.0, start_penalty=0.2,
-                             rotation_ip=100.0, bullpen_ip=200.0)
+                             rotation_ip=100.0, bullpen_ip=200.0, spill=False, swing=False,
+                             tilt=0.0)
     by = out.set_index(["mlbam_id", "pool"])["ip"]
     sp_wanted = min(180.0, 30 * rc.IP_PER_START)
     assert by[(1, "SP")] == pytest.approx(100.0)                     # scaled to the rotation
@@ -87,3 +88,50 @@ def test_staff_splits_innings_by_starts_and_fills_each_pool():
     war = out.set_index(["mlbam_id", "pool"])["war"]
     assert war[(2, "RP")] == pytest.approx(60.0 * (0.0 + 0.05 + 0.0) / 10.0)   # pure reliever
     assert np.isclose(out.loc[out["mlbam_id"] == -1, "war"], 0.0).all()
+
+
+def _staff():
+    return pd.DataFrame({"mlbam_id": [1, 2, 3], "player_name": ["ace", "swing", "rp"],
+                         "rate": [0.1, 0.0, -0.05], "base_ip": [180.0, 100.0, 60.0],
+                         "ip": [180.0, 100.0, 60.0], "gs": [30.0, 5.0, 0.0],
+                         "start_share": [1.0, 0.3, 0.0]})
+
+
+def test_cut_rotation_innings_spill_to_the_bullpen():
+    kw = {"rep_sp": 0.1, "rep_rp": 0.05, "runs_per_win": 10.0, "rotation_ip": 100.0,
+          "bullpen_ip": 300.0, "swing": False, "tilt": 0.0}
+    off = rc.reconcile_staff(_staff(), spill=False, **kw)
+    on = rc.reconcile_staff(_staff(), spill=True, **kw)
+    assert off[off["mlbam_id"] > 0]["ip"].sum() < 340.0 - 1.0           # innings lost
+    assert on[on["mlbam_id"] > 0]["ip"].sum() == pytest.approx(340.0)    # all kept
+    assert on[on["pool"] == "SP"]["ip"].sum() == pytest.approx(100.0)
+
+
+def test_swingmen_fill_a_short_rotation_but_relievers_do_not():
+    out = rc.reconcile_staff(_staff(), rep_sp=0.1, rep_rp=0.05, runs_per_win=10.0,
+                             rotation_ip=830.0, bullpen_ip=620.0, spill=True, swing=True,
+                             tilt=0.0)
+    by = out.set_index(["mlbam_id", "pool"])["ip"]
+    assert by[(2, "SP")] == pytest.approx(100.0)        # the swingman's relief innings move
+    assert (3, "SP") not in by.index                    # a pure reliever stays in relief
+
+
+def test_tilt_moves_innings_toward_better_pitchers_and_keeps_the_total():
+    ip, rate = np.array([100.0, 100.0]), np.array([0.05, -0.05])
+    out = rc.tilt_innings(ip, rate, np.array([True, True]), 0.2)
+    assert out.sum() == pytest.approx(200.0) and out[0] > out[1]
+    assert np.allclose(rc.tilt_innings(ip, rate, np.array([True, True]), 0.0), ip)
+
+
+def test_a_signing_is_valued_by_reconciling_the_lineup():
+    from bucco.models.scenario import compare_lineups
+
+    team = _hitters([{"SS": 1.0}, {"2B": 1.0}], [600.0, 300.0], ["SS", "2B"], o_rate=[0.02, 0.0])
+    new = _hitters([{"2B": 1.0}], [600.0], ["2B"], o_rate=[0.03]).assign(mlbam_id=9)
+    change = compare_lineups(team, rep_runs=0.03, runs_per_win=10.0, add=new,
+                             options={"reconcile": True})
+    at = change.after.set_index(["mlbam_id", "position"])["pa"]
+    assert at[(9, "2B")] == pytest.approx(600 * 700 / 900)  # 2B shared in proportion to PA
+    assert at[(2, "2B")] == pytest.approx(300 * 700 / 900)
+    assert at[(9, "DH")] == pytest.approx(600 - 600 * 700 / 900)   # the rest at DH
+    assert change.gain > 0
