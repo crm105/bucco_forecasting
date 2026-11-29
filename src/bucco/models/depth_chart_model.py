@@ -243,7 +243,7 @@ class PlayerData:
             rows["fld_runs"] = np.nan
         rpw, rep = lo.war_scale(rows)
         positions = self.positions[self.positions["season"] == season]
-        bat = lo.player_inputs(rows, positions)
+        bat = _with_depth(lo.player_inputs(rows, positions), rows)
         return reconcile_league(bat, positions, rep, rpw)
 
     def _reconciled_pitching(self, pitchers: pd.DataFrame) -> pd.DataFrame:
@@ -272,6 +272,7 @@ class PlayerData:
                                **input_opts)
         bat = bat.merge(rows[["mlbam_id", "team_id", "age"]].drop_duplicates(["mlbam_id", "team_id"]),
                         on=["mlbam_id", "team_id"], how="left")
+        bat = _with_depth(bat, rows)
         ip = pitchers["ip"].astype(float)
         pit = pitchers.assign(rate=pitcher_rate(pitchers), base_ip=ip,
                               starter=pitchers["start_share"] >= ROTATION_MIN_SHARE)
@@ -344,6 +345,15 @@ class PlayerData:
                      "it is run through the depth chart", self.source, season, volume, per_team)
             return False
         return True
+
+
+def _with_depth(inputs: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
+    """lineup_optimizer.player_inputs rows with the batter rows' `depth` flag, if they have one
+    (load_marcel_data(org_depth=True))."""
+    if "depth" not in rows:
+        return inputs
+    flag = rows[["mlbam_id", "team_id", "depth"]].drop_duplicates(["mlbam_id", "team_id"])
+    return inputs.merge(flag, on=["mlbam_id", "team_id"], how="left")
 
 
 class DepthChartModel:

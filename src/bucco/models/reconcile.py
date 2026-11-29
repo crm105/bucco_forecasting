@@ -119,6 +119,16 @@ def spill_over(e: np.ndarray, pa: np.ndarray, shares: np.ndarray, slots: np.ndar
     return e
 
 
+def _tiers(p: pd.DataFrame) -> list[np.ndarray]:
+    """Row masks in the order they are given playing time: everyone, or, with a `depth` column
+    (load_marcel_data(org_depth=True)), the 40-man and then minor-league depth, which only gets
+    the room the 40-man leaves."""
+    if "depth" not in p:
+        return [np.ones(len(p), dtype=bool)]
+    depth = p["depth"].fillna(False).astype(bool).to_numpy()
+    return [~depth, depth]
+
+
 def reconcile_team(players: pd.DataFrame, rep_runs: float, runs_per_win: float,
                    slot_pa=SLOT_PA, spill: bool = True) -> pd.DataFrame:
     """One team's PA and WAR by player and position (see the module notes). players:
@@ -134,9 +144,13 @@ def reconcile_team(players: pd.DataFrame, rep_runs: float, runs_per_win: float,
     pa = np.maximum(pa, 0.0)
     shares = p[SHARES].to_numpy(dtype=float)
     slots = np.array([slot_pa[q] for q in POSITIONS], dtype=float)
-    e = fill_slots(pa[:, None] * shares, slots)
-    if spill:
-        e = spill_over(e, pa, shares, slots)
+    e = np.zeros_like(shares)
+    for tier in _tiers(p):                  # the 40-man first, then minor-league depth
+        room = np.maximum(slots - e.sum(axis=0), 0.0)
+        t = fill_slots(pa[tier, None] * shares[tier], room)
+        if spill:
+            t = spill_over(t, pa[tier], shares[tier], room)
+        e[tier] = t
     rep_pa = np.maximum(slots - e.sum(axis=0), 0.0)
     value = (p["o_rate"].astype(float).to_numpy()[:, None] + rep_runs
              + defense_by_position(p) / 700.0)
@@ -191,6 +205,24 @@ def tilt_innings(ip: np.ndarray, rate: np.ndarray, starter: np.ndarray, tilt: fl
     return np.minimum(out, np.where(starter, so.MAX_SP_IP, so.MAX_RP_IP))
 
 
+def _fill_pools(want: np.ndarray, ip: np.ndarray, can_start: np.ndarray, totals: np.ndarray,
+                spill: bool) -> np.ndarray:
+    """(pitchers, [SP, RP]) innings: `want` scaled down to `totals`, with the innings cut given to
+    the other pool where it has room when `spill` (only pitchers who can start join the
+    rotation)."""
+    alloc = fill_slots(want, totals)
+    if spill:
+        cut = ip - alloc.sum(axis=1)
+        over = want.sum(axis=0) > totals
+        ask = np.zeros_like(alloc)
+        if over[0] and not over[1]:
+            ask[:, 1] = cut                 # anyone can relieve
+        elif over[1] and not over[0]:
+            ask[:, 0] = cut * can_start
+        alloc += fill_slots(ask, np.maximum(totals - alloc.sum(axis=0), 0.0))
+    return alloc
+
+
 def reconcile_staff(pitchers: pd.DataFrame, rep_sp: float, rep_rp: float, runs_per_win: float,
                     start_penalty: float = 0.0, rotation_ip: float = so.ROTATION_IP,
                     bullpen_ip: float = so.BULLPEN_IP, spill: bool | None = None,
@@ -215,16 +247,10 @@ def reconcile_staff(pitchers: pd.DataFrame, rep_sp: float, rep_rp: float, runs_p
     ip = tilt_innings(ip, rate, can_start, tilt)
     totals = np.array([rotation_ip, bullpen_ip])
     want = np.c_[ip * frac, ip * (1.0 - frac)]
-    alloc = fill_slots(want, totals)
-    if spill:                               # cut innings go to the other pool, where there is room
-        cut = ip - alloc.sum(axis=1)
-        over = want.sum(axis=0) > totals
-        ask = np.zeros_like(alloc)
-        if over[0] and not over[1]:
-            ask[:, 1] = cut                 # anyone can relieve
-        elif over[1] and not over[0]:
-            ask[:, 0] = cut * can_start     # only pitchers who can start join the rotation
-        alloc += fill_slots(ask, np.maximum(totals - alloc.sum(axis=0), 0.0))
+    alloc = np.zeros_like(want)
+    for tier in _tiers(p):                  # the 40-man first, then minor-league depth
+        alloc[tier] = _fill_pools(want[tier], ip[tier], can_start[tier],
+                                  np.maximum(totals - alloc.sum(axis=0), 0.0), spill)
     if swing:                               # swingmen move from relief into a short rotation
         room = rotation_ip - alloc[:, 0].sum()
         weight = alloc[:, 1] * share * can_start

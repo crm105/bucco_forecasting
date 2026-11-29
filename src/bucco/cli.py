@@ -231,13 +231,16 @@ def _fit_ml(args: argparse.Namespace) -> None:
             print(f"Saved {len(preds)} pitcher predictions, {preds['season'].min()}-"
                   f"{preds['season'].max()}, to {pitchers.PREDICTIONS[args.roster]}")
     if "hitters" in args.targets:
-        preds = hitters.fit_and_save(out=None if args.no_save else hitters.PREDICTIONS)
+        org = args.roster == "mlb_org"
+        target = hitters.PREDICTIONS_ORG if org else hitters.PREDICTIONS
+        preds = hitters.fit_and_save(out=None if args.no_save else target,
+                                     roster_source=args.roster, offense=not org)
         for name, table in preds.attrs["scores"].items():
             print(f"Hitter {name} (holdout RMSE; baseline: Marcel or our pipeline):")
             print(table.to_string(**fmt), "\n")
         if not args.no_save:
             print(f"Saved {len(preds)} hitter predictions, {preds['season'].min()}-"
-                  f"{preds['season'].max()}, to {hitters.PREDICTIONS}")
+                  f"{preds['season'].max()}, to {target}")
     if "injuries" in args.targets:
         preds = injuries.fit_and_save(out=None if args.no_save else injuries.PREDICTIONS)
         for kind, table in preds.attrs["scores"].items():

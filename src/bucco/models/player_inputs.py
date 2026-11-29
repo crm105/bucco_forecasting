@@ -425,6 +425,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      statcast_fielding: bool = False, ml_fielding: bool = False,
                      ml_positions: bool = False, leverage: tuple[float, float] | None = None,
                      il_model: bool = False, sim_cap: float | None = None,
+                     org_depth: bool = False,
                      dh_age: float = 0.0, roster_fill: float | None = None,
                      path=DUCKDB_PATH) -> PlayerData:
     """Our own Marcel projections on each team's preseason roster.
@@ -456,7 +457,11 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     age, bench players filling replacement-level PA; bucco.models.lineup_optimizer).
     `ml_positions`: the lineup optimizer reads where each hitter can play from the learned
     position model's predicted shares (bucco.models.ml.positions; `bucco fit-ml --targets
-    positions`) instead of last season's games."""
+    positions`) instead of last season's games. `org_depth`: each organization's minor-league
+    depth joins its team too (marcel_rosters("mlb_org") less the 40-man), marked `depth`, with PA
+    and innings from the learned models fitted on those rosters (`bucco fit-ml --targets hitters
+    pitchers --roster mlb_org`); reconciled playing time gives them only the room the 40-man
+    leaves (bucco.models.reconcile)."""
     components = (tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS)
                   if pitcher_components else None)
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
@@ -473,6 +478,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     if ml_positions:
         from bucco.models.ml import positions as mlpos
         positions = mlpos.as_position_games(positions, mlpos.load_predictions())
+    all_batters, all_pitchers = batters, pitchers
     batters = on_rosters(batters, roster, "batter")
     pitcher_roster = pitcher_roster or roster_source
     p_roster = roster if pitcher_roster == roster_source else marcel_rosters(pitcher_roster, path)
@@ -485,6 +491,9 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
         batters = mlh.apply(batters, mlh.load_predictions())
         batters = batters[batters["season"] >= mlh.FIRST_PREDICTED]
         pitchers = pitchers[pitchers["season"] >= mlh.FIRST_PREDICTED]
+    if org_depth:
+        batters, pitchers = _with_org_depth(batters, pitchers, all_batters, all_pitchers, roster,
+                                            ml_hitters, ml_pitchers, path)
     if park_fit:
         batters = with_park_fit(batters, path=path)
     return PlayerData(batters, pitchers, positions, source="Marcel", playing_time=playing_time,
@@ -494,6 +503,27 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                       injury_samples=injury_samples(batters, pitchers, path)
                       if injury_sims and not il_model else None,
                       injury_probs=_il_predictions() if il_model else None, sim_cap=sim_cap)
+
+
+def _with_org_depth(batters, pitchers, all_batters, all_pitchers, roster, ml_hitters: bool,
+                    ml_pitchers: bool, path=DUCKDB_PATH):
+    """`batters` and `pitchers` (the 40-man's, depth False) with each organization's minor-league
+    depth added (depth True): Marcel's projections of players on marcel_rosters("mlb_org") but not
+    on a 40-man, with the organization-depth learned PA and innings."""
+    org = marcel_rosters("mlb_org", path)
+    on_40 = set(zip(roster["season"], roster["mlbam_id"], strict=True))
+    org = org[[k not in on_40 for k in zip(org["season"], org["mlbam_id"], strict=True)]]
+    db, dp = on_rosters(all_batters, org, "batter"), on_rosters(all_pitchers, org, "pitcher")
+    if ml_hitters:
+        from bucco.models.ml import hitters as mlh
+        db = mlh.apply(db, mlh.load_predictions(mlh.PREDICTIONS_ORG))
+        db = db[db["season"] >= mlh.FIRST_PREDICTED]
+        dp = dp[dp["season"] >= mlh.FIRST_PREDICTED]
+    if ml_pitchers:
+        from bucco.models.ml import pitchers as mlp
+        dp = mlp.apply(dp, mlp.load_predictions("mlb_org"))
+    return (pd.concat([batters.assign(depth=False), db.assign(depth=True)], ignore_index=True),
+            pd.concat([pitchers.assign(depth=False), dp.assign(depth=True)], ignore_index=True))
 
 
 def _optimizer_options(relative: bool, dh_age: float, roster_fill: float | None) -> dict | None:

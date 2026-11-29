@@ -135,3 +135,24 @@ def test_a_signing_is_valued_by_reconciling_the_lineup():
     assert at[(2, "2B")] == pytest.approx(300 * 700 / 900)
     assert at[(9, "DH")] == pytest.approx(600 - 600 * 700 / 900)   # the rest at DH
     assert change.gain > 0
+
+
+def test_minor_league_depth_only_fills_the_room_the_40_man_leaves():
+    slots = {q: 100.0 for q in lo.POSITIONS}
+    p = _hitters([{"SS": 1.0}, {"SS": 1.0}, {"2B": 1.0}], [80.0, 60.0, 30.0],
+                 ["SS", "SS", "2B"]).assign(depth=[False, True, True])
+    out = rc.reconcile_team(p, rep_runs=0.0, runs_per_win=10.0, slot_pa=slots, spill=False)
+    at = out.groupby(["mlbam_id", "position"])["pa"].sum()
+    assert at[(1, "SS")] == pytest.approx(80.0)          # the 40-man player keeps all his PA
+    assert at[(2, "SS")] == pytest.approx(20.0)          # depth gets only what is left
+    assert at[(3, "2B")] == pytest.approx(30.0) and at[(-1, "2B")] == pytest.approx(70.0)
+
+
+def test_depth_pitchers_fill_after_the_40_man_staff():
+    p = _staff().assign(depth=[False, False, True])
+    out = rc.reconcile_staff(p, rep_sp=0.1, rep_rp=0.05, runs_per_win=10.0, rotation_ip=830.0,
+                             bullpen_ip=130.0, spill=False, swing=False, tilt=0.0)
+    by = out.groupby(["mlbam_id", "pool"])["ip"].sum()
+    rp_40 = by.get((1, "RP"), 0.0) + by.get((2, "RP"), 0.0)
+    assert rp_40 == pytest.approx(180.0 - 30 * rc.IP_PER_START + 100.0 - 5 * rc.IP_PER_START)
+    assert by[(3, "RP")] == pytest.approx(130.0 - rp_40)  # the depth reliever gets the rest
