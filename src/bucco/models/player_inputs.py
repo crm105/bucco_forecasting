@@ -425,7 +425,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      statcast_fielding: bool = False, ml_fielding: bool = False,
                      ml_positions: bool = False, leverage: tuple[float, float] | None = None,
                      il_model: bool = False, sim_cap: float | None = None,
-                     org_depth: bool = False,
+                     org_depth: bool = False, borrow_unprojected: bool = False,
                      dh_age: float = 0.0, roster_fill: float | None = None,
                      path=DUCKDB_PATH) -> PlayerData:
     """Our own Marcel projections on each team's preseason roster.
@@ -461,7 +461,9 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     depth joins its team too (marcel_rosters("mlb_org") less the 40-man), marked `depth`, with PA
     and innings from the learned models fitted on those rosters (`bucco fit-ml --targets hitters
     pitchers --roster mlb_org`); reconciled playing time gives them only the room the 40-man
-    leaves (bucco.models.reconcile)."""
+    leaves (bucco.models.reconcile). `borrow_unprojected`: Opening Day 40-man players we cannot
+    project (no MLB or minor-league history: signings from Japan, Korea and Cuba) get the mean of
+    Steamer's and ZiPS's projections, marked `borrowed`."""
     components = (tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS)
                   if pitcher_components else None)
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
@@ -491,6 +493,8 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
         batters = mlh.apply(batters, mlh.load_predictions())
         batters = batters[batters["season"] >= mlh.FIRST_PREDICTED]
         pitchers = pitchers[pitchers["season"] >= mlh.FIRST_PREDICTED]
+    if borrow_unprojected:
+        batters, pitchers = _with_borrowed(batters, pitchers, roster, p_roster, path)
     if org_depth:
         batters, pitchers = _with_org_depth(batters, pitchers, all_batters, all_pitchers, roster,
                                             ml_hitters, ml_pitchers, path)
@@ -503,6 +507,59 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                       injury_samples=injury_samples(batters, pitchers, path)
                       if injury_sims and not il_model else None,
                       injury_probs=_il_predictions() if il_model else None, sim_cap=sim_cap)
+
+
+BORROW_SOURCES = ("steamer", "zips")
+
+
+def _with_borrowed(batters, pitchers, roster, p_roster, path=DUCKDB_PATH):
+    """`batters` and `pitchers` with rows for Opening Day 40-man players who have none: the mean
+    of BORROW_SOURCES' projections (each source's row with the most playing time), on the team
+    of the roster. Pitchers' runs per inning are backed out of the projected WAR with our own
+    replacement level for his share of starts and the season's league constants."""
+    with duckdb.connect(str(path), read_only=True) as con:
+        proj = con.execute(
+            "select season, mlbam_id, player_type, player_name, games, plate_appearances as pa, "
+            "off_runs, def_runs, fld_runs, bsr_runs as bsr, war, innings_pitched as ip, "
+            "games_started as gs, fip from marts.player_projections "
+            "where mlbam_id is not null and source in (select unnest(?)) "
+            "qualify row_number() over (partition by source, season, mlbam_id, player_type "
+            "order by coalesce(plate_appearances, innings_pitched) desc) = 1",
+            [list(BORROW_SOURCES)]).df()
+        born = con.sql("select mlbam_id, birth_date from staging.stg_mlb__people").df() \
+            .drop_duplicates("mlbam_id").set_index("mlbam_id")["birth_date"]
+    num = ["games", "pa", "off_runs", "def_runs", "fld_runs", "bsr", "war", "ip", "gs", "fip"]
+    proj = proj.groupby(["season", "mlbam_id", "player_type"], as_index=False).agg(
+        player_name=("player_name", "first"), **{c: (c, "mean") for c in num})
+    age = lambda d: d["season"] - pd.to_datetime(d["mlbam_id"].map(born)).dt.year
+
+    def missing(have, rost, kind):
+        r = rost[rost["player_type"] == kind]
+        keys = set(zip(have["season"], have["mlbam_id"], strict=True))
+        r = r[[k not in keys for k in zip(r["season"], r["mlbam_id"], strict=True)]]
+        r = r[r["season"].isin(set(have["season"]))]
+        return r.drop(columns="player_type").merge(proj[proj["player_type"] == kind]
+                                                   .drop(columns="player_type"),
+                                                   on=["season", "mlbam_id"])
+
+    b = missing(batters, roster, "batter")
+    b = b[b["pa"] > 0].assign(age=age, has_position=False, availability=1.0, borrowed=True)
+    b = b[[c for c in batters.columns if c in b.columns] + ["borrowed"]]
+    p = missing(pitchers, p_roster, "pitcher")
+    p = p[p["ip"] > 0].copy()
+    league = pitchers.groupby("season")[["sp_rep_per_ip", "rp_rep_per_ip", "runs_per_win",
+                                         "start_penalty"]].first()
+    p = p.join(league, on="season")
+    p["start_share"] = (p["gs"] / p["games"].where(p["games"] > 0)).fillna(0.0).clip(0, 1)
+    rep = p["rp_rep_per_ip"] + (p["sp_rep_per_ip"] - p["rp_rep_per_ip"]) * p["start_share"]
+    p["runs"] = p["war"] * p["runs_per_win"] - rep * p["ip"]
+    p["runs_per_ip"] = p["runs"] / p["ip"]
+    p["bf"] = p["ip"] * 4.3
+    p["role"] = p["start_share"].ge(0.5).map({True: "SP", False: "RP"})
+    p = p.assign(age=age, availability=1.0, borrowed=True)
+    p = p[[c for c in pitchers.columns if c in p.columns] + ["borrowed"]]
+    return (pd.concat([batters.assign(borrowed=False), b], ignore_index=True),
+            pd.concat([pitchers.assign(borrowed=False), p], ignore_index=True))
 
 
 def _with_org_depth(batters, pitchers, all_batters, all_pitchers, roster, ml_hitters: bool,
