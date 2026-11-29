@@ -124,18 +124,28 @@ def compare_lineups(team_inputs: pd.DataFrame, rep_runs: float, runs_per_win: fl
     """Re-optimize one team with players added (rows from `lineup_optimizer.player_inputs`) and
     removed (mlbam ids), and compare with its current lineup. Pass `before` (the current
     allocation) to skip re-solving it when running many scenarios for one team. `options`:
-    keyword arguments for `lineup_optimizer.optimize_team` (e.g. the relative curve)."""
-    options = options or {}
+    keyword arguments for `lineup_optimizer.optimize_team` (e.g. the relative curve); with
+    `reconcile: True`, PA are reconciled instead (bucco.models.reconcile.reconcile_team; the
+    rows need its SHARES columns)."""
+    options = dict(options or {})
+    if options.pop("reconcile", False):
+        from bucco.models.reconcile import reconcile_team
+
+        def allocate(rows):
+            return reconcile_team(rows, rep_runs, runs_per_win)
+    else:
+        def allocate(rows):
+            return lo.optimize_team(rows, rep_runs, runs_per_win, **options)
     remove = set(remove)
     if before is None:
-        before = lo.optimize_team(team_inputs, rep_runs, runs_per_win, **options)
+        before = allocate(team_inputs)
     after_inputs = team_inputs[~team_inputs["mlbam_id"].isin(remove)]
     if add is not None and len(add):
         dup = set(add["mlbam_id"]) & set(after_inputs["mlbam_id"])
         if dup:
             raise ScenarioError(f"already on the team: {sorted(dup)}")
         after_inputs = pd.concat([after_inputs, add], ignore_index=True)
-    after = lo.optimize_team(after_inputs, rep_runs, runs_per_win, **options)
+    after = allocate(after_inputs)
     names = dict(zip(team_inputs["mlbam_id"], team_inputs["player_name"], strict=True))
     return LineupChange(before=before, after=after,
                         added=[] if add is None else list(add["player_name"]),

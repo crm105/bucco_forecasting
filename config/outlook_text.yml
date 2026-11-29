@@ -26,7 +26,7 @@ headlines:
 
 # {team_short}, {pitching_rank}, {batting_rank}, {wins}, {win_rank}
 intro: >-
-  With every team's plate appearances shared out by our lineup optimizer, the projections put
+  With every team's plate appearances shared out by our lineup model, the projections put
   the {team_short}' pitching staff {pitching_rank} in baseball and their lineup {batting_rank}.
   With their schedule, that comes to {wins} wins, {win_rank} in MLB.
 
@@ -55,12 +55,10 @@ run_scoring_item: >-
 defense_item: "**Defense.** Fielding plus positional adjustment ranks {rank}."
 
 positions_heading: "Positions against the league"
+# {lineup}, {pitching}
 positions_intro: >-
   Every team fields every position for a full season: 640 PA at catcher and 700 at each other
-  spot, DH included. Our lineup optimizer decides who plays where on each team to get the most
-  batting WAR. It allows for fatigue (hitters do a little worse the more they play) and for how a
-  fielder's defense changes when he moves position, measured from Statcast. Time no rostered
-  player fills better than a replacement-level player goes to one, at 0 WAR. {pitching}.
+  spot, DH included. {lineup} {pitching}.
 positions_chart_note: >-
   Each bar is the team's WAR at a spot minus the average team's. Green is above average, red is
   below, and the rank out of 30 is on the right.
@@ -71,29 +69,27 @@ positions_caption: >-
 scatter_heading: "Batting against pitching"
 # {team}
 scatter_intro: >-
-  Batting WAR (optimized lineups) against pitching WAR for all 30 teams, {team} in gold. Dashed
+  Batting WAR (projected lineups) against pitching WAR for all 30 teams, {team} in gold. Dashed
   lines mark the league averages.
 
 runs_heading: "Where the runs come from"
 runs_intro: >-
-  Run components for the batters in the optimized lineup, in runs over a season. Batting is
+  Run components for the batters in the projected lineup, in runs over a season. Batting is
   measured against the average MLB hitter; the average team's lineup is well above that, because
   each team plays its best hitters most. Defense includes the positional adjustment, so most
   teams come out negative.
 
 leaders_heading: "Projected leaders"
-# {rate}, {pitchers}
+# {rate}, {positions}, {pitchers}
 leaders_note: >-
-  The top 20 of each. Batters: PA at every position the optimized lineup plays them, most
-  first, and WAR ({rate}). The lineup optimizer picks positions from where each player played
-  last season (20 or more games, or his most-played position) and lets him move elsewhere only
-  at a fielding cost; only players who caught can catch.
+  The top 20 of each. Batters: PA at every position the projected lineup plays them, most
+  first, and WAR ({rate}). {positions}
   Pitchers: {pitchers}.
 
 # {division}
 division_heading: "{division}"
 # {division}
-division_note: "Batting from the optimized lineups, {division}: the forecast's inputs."
+division_note: "Batting from the projected lineups, {division}: the forecast's inputs."
 # {team_short}, {place}, {leader}, {gap} (gap includes the unit, e.g. "8 wins")
 division_behind: "The forecast puts the {team_short} {place} in the division, {gap} behind the {leader}."
 # {team_short}, {gap} (gap includes the unit, e.g. "3 wins")
@@ -118,13 +114,13 @@ fa_heading: "Free-agent targets"
 # {unsigned}
 fa_intro: >-
   {unsigned} To value each one, we add him to the
-  roster and re-run the lineup optimizer. The gain is the change in team batting WAR, with
+  roster and {fa_method}. The gain is the change in team batting WAR, with
   everyone else's playing time and positions re-shuffled to fit him in, so it already counts
   the players who lose time (the two who lose most are listed). Projected WAR and PA are the
   projection's own, wherever he signs.
 # {names}
 fa_off_position: >-
-  Marked *: the optimizer would put {names} mostly at a position they did not play last season.
+  Marked *: the lineup model would put {names} mostly at a position they did not play last season.
   The move is charged a fielding cost and an extra penalty for being new to the position, but
   check that the player can handle it before counting on the full gain.
 # {park}
@@ -185,15 +181,26 @@ source_labels:
   marcel_ml_il: >-
     Our own Marcel with learned models (hitters' PA and offense, pitchers' innings and rates,
     with Statcast inputs; each player's injured-list time drawn from a learned injury model and
-    lineups and staffs re-optimized in each of 50 simulated seasons; fielding from our learned
-    Statcast fielding model, Steamer and ZiPS where there is none; where hitters can play from
-    a learned position model)
+    each team's PA and innings shared out again in each of 50 simulated seasons, at predicted
+    positions and roles; fielding from our learned Statcast fielding model, Steamer and ZiPS
+    where there is none; positions from a learned position model)
 
 # Sentences that depend on where the projections come from. Each source needs all five:
 # pitching (positions intro), rate and pitchers (leaders note), division (division note),
-# unsigned (free-agent intro) and list (free-agent caveat). No placeholders.
+# unsigned (free-agent intro) and list (free-agent caveat), and lineup (positions intro),
+# positions (leaders note) and fa_method (free-agent intro). No placeholders.
 source_notes:
   steamer: &public
+    lineup: >-
+      Our lineup optimizer decides who plays where on each team to get the most batting WAR. It
+      allows for fatigue (hitters do a little worse the more they play) and for how a fielder's
+      defense changes when he moves position, measured from Statcast. Time no rostered player
+      fills better than a replacement-level player goes to one, at 0 WAR.
+    positions: >-
+      The lineup optimizer picks positions from where each player played last season (20 or more
+      games, or his most-played position) and lets him move elsewhere only at a fielding cost;
+      only players who caught can catch.
+    fa_method: "re-run the lineup optimizer"
     pitching: >-
       Pitching is the projection as given; the rotation is pitchers who start at least half
       their games
@@ -204,6 +211,16 @@ source_notes:
     list: "the projection file"
   zips: *public
   marcel_park: &marcel
+    lineup: >-
+      Our lineup optimizer decides who plays where on each team to get the most batting WAR. It
+      allows for fatigue (hitters do a little worse the more they play) and for how a fielder's
+      defense changes when he moves position, measured from Statcast. Time no rostered player
+      fills better than a replacement-level player goes to one, at 0 WAR.
+    positions: >-
+      The lineup optimizer picks positions from where each player played last season (20 or more
+      games, or his most-played position) and lets him move elsewhere only at a fielding cost;
+      only players who caught can catch.
+    fa_method: "re-run the lineup optimizer"
     pitching: >-
       Pitching is our depth chart's share of each team's innings, the same as the forecast uses;
       the rotation is pitchers who start at least half their games
@@ -286,24 +303,33 @@ source_notes:
       Playing time is the average over 50 simulated seasons, as in the forecast. In each, every
       player's time on the injured list is drawn from our learned injury model, he plays at most
       what that leaves of his healthy workload (his learned PA or innings over his expected
-      availability), and the lineup and staff optimizers share out each team's PA and innings
-      again, so an injured starter's time goes to his backups or to replacement level. Older
-      hitters get a small credit at DH, growing with each year past 29, so they spend some of
-      their time there, as teams rest aging regulars. Swingmen
-      (at least a tenth of their games started) can pitch in the rotation or the bullpen, and
-      each pitcher is counted in the one he throws most of his innings in
+      availability), and each team's PA and innings are shared out again at its players'
+      predicted positions and roles, so an injured starter's time goes to teammates at his
+      positions or to replacement level. Pitchers' innings are split between the rotation and
+      the bullpen by their projected starts, and each pitcher is counted in the one he throws
+      most of his innings in
     rate: "wRC+ is approximate: projected park-neutral batting runs against the league"
     pitchers: >-
       average innings in the rotation (SP) and in relief (RP) over the simulated seasons, from
       learned innings and rates. Each team's best reliever (closer) and next three (setup) pitch
       in closer games, so their relief WAR counts 2.0 and 1.5 times, as in the forecast
     division: "pitching from the simulated staffs"
+    lineup: >-
+      Each hitter's learned PA are split over the positions our position model predicts for
+      him. A position with more than its PA takes the extra from everyone there in proportion,
+      and they move to the player's other positions with room, then DH; what the team's
+      players do not fill goes to a replacement-level player, at 0 WAR. Defense is credited
+      where he plays: the position's adjustment plus his own projected fielding.
+    positions: >-
+      Positions come from our learned position model, and a hitter's projected fielding counts
+      wherever he plays; only a catcher's catching value counts behind the plate.
+    fa_method: "share the team's PA out again"
     unsigned: >-
       Players the Steamer file lists with no team are unsigned; every number here is our own
       projection; fielding is our learned Statcast projection where a player has Statcast
       fielding,
-      otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
-      re-optimizing the lineup once, without injury draws, at the positions they played last
-      season (the learned position model covers rostered players only): unsigned hitters at Marcel's PA,
-      unsigned pitchers at their own baseline innings, with learned rates.
+      otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued
+      without injury draws, at the positions they played last season (the learned position
+      model covers rostered players only): unsigned hitters at Marcel's PA, unsigned pitchers at
+      their own baseline innings, with learned rates.
     list: "the Steamer file"

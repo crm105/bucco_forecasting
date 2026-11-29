@@ -36,6 +36,7 @@ from bucco.models import marcel
 from bucco.models import staff_optimizer as so
 from bucco.models.base import GAMES
 from bucco.models.player_inputs import staff_projection_settings
+from bucco.models.reconcile import position_shares
 from bucco.models.scenario import compare_lineups, unsigned_players
 from bucco.models.schedule import neutral_from_adjusted
 
@@ -78,7 +79,7 @@ SIMULATED = {"marcel_ml_il"}
 # lineup optimizer settings by source, as in the models (default: the absolute curve)
 OPTIMIZER_OPTIONS = {"marcel_staff": lo.RELATIVE, "marcel_ml": lo.RELATIVE,
                      "marcel_ml_pa": lo.RELATIVE,
-                     "marcel_ml_il": {**lo.RELATIVE, "dh_age": lo.DH_AGE_CREDIT}}
+                     "marcel_ml_il": {"reconcile": True}}   # PA reconciled, not optimized
 # whose preseason rosters Marcel is put on, by source (default Steamer's); the unsigned list is
 # always Steamer's players with no team, less anyone on those rosters
 MARCEL_ROSTERS = {"marcel_staff": "mlb", "marcel_ml": "mlb", "marcel_ml_pa": "mlb",
@@ -293,12 +294,15 @@ def free_agent_batters(team_inputs: pd.DataFrame, unsigned: pd.DataFrame,
     pool = unsigned[unsigned["plate_appearances"] >= FA_MIN_PA].copy()
     pool["war600"] = pool["war"] / pool["plate_appearances"] * 600
     pool = pool.sort_values("war600", ascending=False).head(n_candidates).assign(team_id=team_id)
-    before = lo.optimize_team(team_inputs, rep_runs, runs_per_win, **options)
+    before = (None if options.get("reconcile")       # compare_lineups reconciles it (cheap)
+              else lo.optimize_team(team_inputs, rep_runs, runs_per_win, **options))
     rows = []
     for r in pool.itertuples(index=False):
         one = lo.player_inputs(pd.DataFrame([r._asdict()]), positions, **input_opts)
         if one.empty:
             continue
+        if options.get("reconcile"):
+            one = one.join(position_shares(one, positions))
         change = compare_lineups(team_inputs, rep_runs, runs_per_win, add=one, before=before,
                                  options=options)
         where = change.where(r.player_name)
@@ -330,6 +334,8 @@ def best_pair(fa: pd.DataFrame, unsigned: pd.DataFrame, team_inputs: pd.DataFram
         .assign(team_id=team_id)
     input_opts, options = lo.split_options(options)
     both = lo.player_inputs(picks, positions, **input_opts)
+    if options.get("reconcile"):
+        both = both.join(position_shares(both, positions))
     change = compare_lineups(team_inputs, rep_runs, runs_per_win, add=both, options=options)
     return {"names": [first["name"], second["name"]], "gain": change.gain,
             "separate": float(first["gain"] + second["gain"])}
@@ -542,7 +548,11 @@ def build_outlook_data(team: str = "PIT", season: int | None = None,
         positions = _query("select mlbam_id, position, games from marts.player_position_games "
                            "where season = ?", [season], path)
     options = OPTIMIZER_OPTIONS.get(source, {})
-    alloc, inputs = lo.optimize_league(batters, positions, **options)
+    reconciled = bool(options.get("reconcile"))
+    alloc, inputs = lo.optimize_league(batters, positions,
+                                       **{k: v for k, v in options.items() if k != "reconcile"})
+    if reconciled:              # the shares reconcile_team splits each player's PA by
+        inputs = inputs.join(position_shares(inputs, positions))
     rpw, rep = alloc.attrs["runs_per_win"], alloc.attrs["rep_runs"]
     if sim is not None:         # the forecast's lineups: means over the injury draws
         alloc = sim["batting"]

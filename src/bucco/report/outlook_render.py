@@ -45,13 +45,14 @@ ALLOWED: dict[str, set[str]] = {
     "fa_pitching_intro": {"weakest", "war", "ip"},
     "fa_park_fit": {"park"},
     "footer": {"model", "rmse", "first", "last", "rmse_recent", "recent_first", "today"},
-    "positions_intro": {"pitching"},
-    "leaders_note": {"rate", "pitchers"},
+    "positions_intro": {"lineup", "pitching"},
+    "leaders_note": {"rate", "positions", "pitchers"},
     "division_note": {"division"},
-    "fa_intro": {"unsigned"},
+    "fa_intro": {"unsigned", "fa_method"},
     "fa_caveat": {"list"},
 }
-SOURCE_NOTES = ["pitching", "rate", "pitchers", "division", "unsigned", "list"]
+SOURCE_NOTES = ["pitching", "rate", "pitchers", "division", "unsigned", "list", "lineup",
+                "positions", "fa_method"]
 REQUIRED = [
     "kicker", "title", "date_line", "intro", "hero_wins", "hero_range", "hero_team_war",
     "hero_pitching", "hero_batting", "hero_avg", "strengths_heading", "weaknesses_heading",
@@ -413,7 +414,7 @@ def render_outlook(data: dict, text: dict | None = None) -> str:
                          war=f"{b['weakest_sp_war']:.1f}", ip=f"{b['weakest_sp_ip']:.0f}")
     fa_section = ""
     if fa["batters"] or fa["pitchers"]:
-        fa_section = f"""<h2>{fill(text['fa_heading'])}</h2><p>{fill(text['fa_intro'], unsigned=notes['unsigned'])}</p>
+        fa_section = f"""<h2>{fill(text['fa_heading'])}</h2><p>{fill(text['fa_intro'], unsigned=notes['unsigned'], fa_method=notes['fa_method'])}</p>
 <div class="scroll"><table><tr><th>Free agent</th><th>Last team</th><th>Played</th>
 <th style="text-align:left">Where he would play (PA)</th><th>wRC+</th><th>Projected WAR</th>
 <th>Projected PA</th><th>Gain (WAR)</th><th>Park fit</th>
@@ -465,7 +466,7 @@ def render_outlook(data: dict, text: dict | None = None) -> str:
 </div>
 
 <h2>{fill(text['positions_heading'])}</h2>
-<p>{fill(text['positions_intro'], pitching=notes['pitching'])}</p>
+<p>{fill(text['positions_intro'], lineup=notes['lineup'], pitching=notes['pitching'])}</p>
 <p class="muted">{fill(text['positions_chart_note'])}</p>
 <figure style="margin:0">{spot_chart(data['spots'], labels)}
 <figcaption>{fill(text['positions_caption'])}</figcaption></figure>
@@ -483,7 +484,7 @@ def render_outlook(data: dict, text: dict | None = None) -> str:
 <th>Rank</th></tr>{run_rows}</table></div>
 
 <h2>{fill(text['leaders_heading'])}</h2>
-<p class="muted">{fill(text['leaders_note'], rate=notes['rate'], pitchers=notes['pitchers'])}</p>
+<p class="muted">{fill(text['leaders_note'], rate=notes['rate'], positions=notes['positions'], pitchers=notes['pitchers'])}</p>
 <div class="cols">
 <div class="scroll"><table><tr><th>Batter</th><th>Positions (PA)</th><th>PA</th><th>wRC+</th><th>WAR</th></tr>
 {bat_rows}</table></div>
