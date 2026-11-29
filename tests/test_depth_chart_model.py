@@ -183,3 +183,23 @@ def test_optimized_mode_fills_every_position_and_ranks_the_stronger_roster_highe
     model.fit(_history())
     out = model.predict(2023, date(2023, 3, 30), _features(2023)).set_index("team_id")
     assert out.loc[1, "mean_win_pct"] > out.loc[2, "mean_win_pct"]
+
+
+def test_a_team_that_keeps_missing_its_line_is_moved_by_the_team_term():
+    seasons = tuple(range(2010, 2020))
+    strengths = ((1.5, 1), (0.5, 1000), (1.0, 2000), (1.0, 3000))
+    rng = np.random.default_rng(0)
+    history = pd.DataFrame([{"season": s, "team_id": t, "games_played": 162,
+                             "win_pct": w + rng.normal(0, 0.005)}
+                            for s in seasons[:-1]
+                            for t, w in ((1, 0.56), (2, 0.44), (3, 0.47), (4, 0.53))])
+    feats = pd.DataFrame({"season": seasons[-1], "team_id": [1, 2, 3, 4]})
+    plain = DepthChartModel(_data(seasons, strengths), schedule=False)
+    plain.fit(history)
+    p = plain.predict(seasons[-1], date(2019, 3, 28), feats).set_index("team_id")["mean_win_pct"]
+    assert p[3] == pytest.approx(p[4])                       # same WAR, same forecast
+    term = DepthChartModel(_data(seasons, strengths), schedule=False, team_term=3)
+    term.fit(history)
+    q = term.predict(seasons[-1], date(2019, 3, 28), feats).set_index("team_id")["mean_win_pct"]
+    assert term.team_coef > 0.5 and q[3] < q[4] - 0.03      # team 3 keeps falling short
+    assert q.mean() == pytest.approx(p.mean(), abs=1e-3)     # still centered

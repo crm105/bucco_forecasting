@@ -361,7 +361,8 @@ class DepthChartModel:
 
     name = "depth_chart"
 
-    def __init__(self, data: PlayerData, name: str | None = None, schedule: bool = True) -> None:
+    def __init__(self, data: PlayerData, name: str | None = None, schedule: bool = True,
+                 team_term: int = 0) -> None:
         if name is not None:
             self.name = name
         self.data = data
@@ -371,9 +372,15 @@ class DepthChartModel:
         self.slope = THEORY_SLOPE
         self.sd = LUCK_SD
         self.n_train = 0
+        # team term: each team's mean miss over its last `team_term` training seasons, as a second
+        # input to the line (0: off); see `_fit_team_term`
+        self.team_term = team_term
+        self.team_coef = 0.0
+        self.team_prev = pd.Series(dtype=float)
 
     def fit(self, history: pd.DataFrame) -> None:
         """`history` is team_seasons for earlier seasons; only full seasons with projections count."""
+        self.team_coef, self.team_prev = 0.0, pd.Series(dtype=float)
         full = history[history["games_played"] >= SHORTENED_GAMES] if "games_played" in history \
             else history
         rows = []
@@ -381,7 +388,7 @@ class DepthChartModel:
             war = self.data.team_war(int(season))
             part = full[full["season"] == season][["team_id", "win_pct"]].copy()
             part["w"] = part["team_id"].map(war - war.mean())
-            rows.append(part.dropna())
+            rows.append(part.dropna().assign(season=int(season)))
         train = pd.concat(rows) if rows else pd.DataFrame(columns=["team_id", "win_pct", "w"])
         self.n_train = len(rows)
         if len(rows) >= MIN_TRAIN_SEASONS:
@@ -390,11 +397,44 @@ class DepthChartModel:
                 self.slope, self.intercept = float(slope), float(intercept)
                 self.sd = residual_sd(train["win_pct"] - (intercept + slope * train["w"]))
                 log.info("%s: %.2f wins per WAR over %d seasons", self.name, slope * GAMES, len(rows))
+                if self.team_term:
+                    self._fit_team_term(train)
                 return
         self.intercept = float(train["win_pct"].mean()) if len(train) else 0.5
         self.slope = THEORY_SLOPE
         self.sd = residual_sd(train["win_pct"] - (self.intercept + self.slope * train["w"])
                               if len(train) else pd.Series(dtype=float))
+
+    def _fit_team_term(self, train: pd.DataFrame) -> None:
+        """Refit the line with each team's mean miss (actual win% minus the WAR line's) over its
+        `team_term` seasons before, where it has any: misses that repeat for a team (its park, its
+        bullpen, defense or sequencing the WAR does not see, a projection bias of its own) carry
+        into the next season, shrunk by the fitted coefficient. Fitted on training seasons only;
+        `team_prev` keeps each team's mean miss over the last `team_term` of them for predicting."""
+        t = train.copy()
+        t["miss"] = t["win_pct"] - (self.intercept + self.slope * t["w"])
+        k = self.team_term
+        by = t.set_index(["team_id", "season"])["miss"]
+        seasons = sorted(t["season"].unique())     # training seasons (2020 is never one)
+
+        def prev(team, season):
+            past = [by.get((team, s)) for s in [x for x in seasons if x < season][-k:]]
+            past = [v for v in past if v is not None and not pd.isna(v)]
+            return float(np.mean(past)) if past else np.nan
+
+        t["prev"] = [prev(a, b) for a, b in zip(t["team_id"], t["season"], strict=True)]
+        use = t.dropna(subset=["prev"])
+        if use["season"].nunique() < MIN_TRAIN_SEASONS:
+            return
+        x = np.c_[np.ones(len(use)), use["w"], use["prev"]]
+        (a, b, c), *_ = np.linalg.lstsq(x, use["win_pct"].to_numpy(), rcond=None)
+        if b <= 0:
+            return
+        self.intercept, self.slope, self.team_coef = float(a), float(b), float(c)
+        self.sd = residual_sd(use["win_pct"] - x @ np.array([a, b, c]))
+        recent = seasons[-k:]
+        self.team_prev = t[t["season"].isin(recent)].groupby("team_id")["miss"].mean()
+        log.info("%s: team term %.2f on the last %d seasons' mean miss", self.name, c, k)
 
     def predict(self, season: int, as_of: date, features: pd.DataFrame) -> pd.DataFrame:
         if season not in self.seasons:
@@ -402,6 +442,9 @@ class DepthChartModel:
         war = self.data.team_war(season, as_of)
         centered = war - war.mean()
         neutral = self.intercept + self.slope * centered
+        if self.team_coef:
+            prev = self.team_prev.reindex(neutral.index).fillna(0.0)
+            neutral = neutral + self.team_coef * (prev - prev.mean())
         if self.schedule:
             games = self.data.matchups[self.data.matchups["season"] == season]
             if games.empty:
