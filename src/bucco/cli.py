@@ -9,6 +9,7 @@
     bucco extract mlb-player-splits [--seasons 2024 2025] [--refresh]
     bucco extract savant [--seasons 2024 2025] [--refresh]
     bucco extract mlb-rosters [--seasons 2024 2025] [--refresh]
+    bucco extract mlb-roster-gaps [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-batting [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-pitching [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-affiliates [--seasons 2024 2025] [--refresh]
@@ -49,6 +50,7 @@ from bucco.extract import (
     mlb_player_splits,
     mlb_player_stats,
     mlb_positions,
+    mlb_roster_gaps,
     mlb_rosters,
     mlb_transactions,
     player_projections,
@@ -83,6 +85,9 @@ def _extract(args: argparse.Namespace) -> None:
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
     if args.target in ("mlb-rosters", "all"):
         mlb_rosters.extract_rosters(
+            seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
+    if args.target in ("mlb-roster-gaps", "all"):
+        mlb_roster_gaps.extract_roster_gaps(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
     if args.target in ("mlb-minor-batting", "all"):
         mlb_minor_stats.extract_minor_batting(
@@ -347,6 +352,11 @@ def main(argv: list[str] | None = None) -> None:
                                       "Opening Day (30 requests per season)")
     rosters.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     rosters.add_argument("--refresh", action="store_true", help="fetch again even if saved")
+    gaps = targets.add_parser("mlb-roster-gaps",
+                              help="players the Opening Day 40-man snapshot leaves out, recovered "
+                                   "from offseason transactions (one request per season)")
+    gaps.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
+    gaps.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     minor = targets.add_parser("mlb-minor-batting",
                                help="minor-league batting, Triple-A to Single-A, by player, "
                                     "level and season (four requests per season)")

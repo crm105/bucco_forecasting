@@ -226,6 +226,18 @@ sources:
           - name: status_code
             description: "`A`, `D60`, `D15`, `D10`, `D7`, `RM` and so on."
 
+      - name: roster_gaps
+        description: >
+          Players the dated Opening Day 40-man roster leaves out although they were on it, in
+          `rosters` columns with status `A`. The API's dated roster lists a player only once a
+          status event (activation, injured list, recall) follows his current roster entry, so a
+          free agent who re-signed (Aaron Judge, 2023: his entry starts at the December signing,
+          his first event is an April injured-list placement) is missing until then. Recovered
+          from each team's season 40-man (no date) less players who joined it after Opening Day
+          or left a 40-man before it, from transactions. Saved by `bucco extract mlb-roster-gaps`.
+        meta:
+          external_location: "read_parquet('{{ env_var('BUCCO_DATA_DIR', '../data') }}/cache/mlb_api/roster_gaps/*.parquet')"
+
       - name: minor_batting
         description: >
           Minor-league batting lines, Triple-A (sport 11) to Single-A (14), one row per player,
