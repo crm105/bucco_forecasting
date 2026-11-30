@@ -181,6 +181,16 @@ sources:
           - name: pa
             description: Plate appearances in those games while that side batted.
 
+      - name: half_splits
+        description: >
+          Players' lines before (`first`) and after (`second`) the All-Star break, from 2000
+          (none in 2020). One row per player, group and half; batting rows carry PA, at-bats,
+          hits by type, walks, hit by pitch, strikeouts, steals, sac flies and games; pitching
+          rows batters faced, outs, starts, games, strikeouts, walks, hit batsmen, home runs and
+          ground and air outs. Saved by `bucco extract mlb-half-splits`.
+        meta:
+          external_location: "read_parquet('{{ env_var('BUCCO_DATA_DIR', '../data') }}/cache/mlb_api/half_splits/*.parquet', union_by_name = true)"
+
       - name: player_splits
         description: >
           Players' season lines split four ways, from 2000: batters at home and on the road

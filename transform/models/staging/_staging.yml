@@ -389,3 +389,11 @@ models:
       - name: fielding_runs
         description: Total fielding run value (runs saved; positive is good).
         data_tests: [not_null]
+
+  - name: stg_mlb__half_splits
+    description: >
+      Players' lines before and after the All-Star break, typed: one row per season, player,
+      group (batting, pitching) and half (first, second).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id, player_group, half]

@@ -7,6 +7,7 @@
     bucco extract mlb-player-stats [--seasons 2024 2025] [--refresh]
     bucco extract mlb-park-splits [--seasons 2024 2025] [--refresh]
     bucco extract mlb-player-splits [--seasons 2024 2025] [--refresh]
+    bucco extract mlb-half-splits [--seasons 2024 2025] [--refresh]
     bucco extract savant [--seasons 2024 2025] [--refresh]
     bucco extract mlb-rosters [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-batting [--seasons 2024 2025] [--refresh]
@@ -44,6 +45,7 @@ from bucco.config import DATA_DIR, TRANSFORM_DIR
 from bucco.evaluate import backtest, leaderboard, projection_report, team_war
 from bucco.extract import (
     mlb_api,
+    mlb_half_splits,
     mlb_minor_stats,
     mlb_park_splits,
     mlb_player_splits,
@@ -80,6 +82,9 @@ def _extract(args: argparse.Namespace) -> None:
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
     if args.target in ("mlb-player-splits", "all"):
         mlb_player_splits.extract_player_splits(
+            seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
+    if args.target in ("mlb-half-splits", "all"):
+        mlb_half_splits.extract_half_splits(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
     if args.target in ("mlb-rosters", "all"):
         mlb_rosters.extract_rosters(
@@ -326,6 +331,11 @@ def main(argv: list[str] | None = None) -> None:
                                       "factors by side (three requests per season)")
     psplits.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     psplits.add_argument("--refresh", action="store_true", help="fetch again even if saved")
+    halves = targets.add_parser("mlb-half-splits",
+                                help="players' lines before and after the All-Star break, for "
+                                     "the learned models (two requests per season)")
+    halves.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
+    halves.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     rosters = targets.add_parser("mlb-rosters",
                                  help="40-man rosters with injured-list status on each team's "
                                       "Opening Day (30 requests per season)")

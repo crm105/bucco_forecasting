@@ -83,6 +83,16 @@ sources:
           park_factors_by_side.
         output: data/cache/mlb_api/player_splits/season=<year>.parquet
         feeds: stg_mlb__player_splits
+      half_splits:
+        endpoint: /stats
+        params: {stats: statSplits, playerPool: ALL, sitCodes: "preas,posas (hitting and pitching)"}
+        note: >
+          Players' lines before and after the All-Star break, two league-wide requests per
+          season (none in 2020, which had no break). Checked that both halves are there, that the
+          first holds 45-65% of PA, and that batters' PA match pitchers' batters faced. Feeds the
+          learned models' second-half inputs.
+        output: data/cache/mlb_api/half_splits/season=<year>.parquet
+        feeds: stg_mlb__half_splits
       people:
         endpoint: /people
         params: {personIds: "<up to 150 ids>", fields: "birthDate, batSide, pitchHand, primaryPosition, ..."}
