@@ -451,7 +451,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      leverage: tuple[float, float] | None = None,
                      il_model: bool = False, sim_cap: float | None = None,
                      dh_age: float = 0.0, roster_fill: float | None = None,
-                     path=DUCKDB_PATH) -> PlayerData:
+                     learned: str = "marcel", path=DUCKDB_PATH) -> PlayerData:
     """Our own Marcel projections on each team's preseason roster.
 
     Rosters are `roster_source`'s preseason rosters (`marcel_rosters`: Steamer's team
@@ -478,7 +478,11 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     probabilities (bucco.models.ml.injuries; `bucco fit-ml --targets injuries`) instead of his
     group's; `sim_cap`: in the draws, no batter gets more than this many times his drawn PA
     anchor (PlayerData). `dh_age`, `roster_fill`: lineup optimizer settings (DH credit per year of
-    age, bench players filling replacement-level PA; bucco.models.lineup_optimizer)."""
+    age, bench players filling replacement-level PA; bucco.models.lineup_optimizer). `learned`:
+    which saved learned-model fits `ml_pitchers`, `ml_hitters` and `il_model` read: "marcel"
+    (fitted with Marcel's projections as inputs) or "own" (history alone, PREDICTIONS_OWN)."""
+    if learned not in ("marcel", "own"):
+        raise ValueError(f"learned must be 'marcel' or 'own', not {learned!r}")
     components = (tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS)
                   if pitcher_components else None)
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
@@ -497,10 +501,12 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     pitchers = on_rosters(pitchers, p_roster, "pitcher")
     if ml_pitchers:
         from bucco.models.ml import pitchers as mlp
-        pitchers = mlp.apply(pitchers, mlp.load_predictions(pitcher_roster))
+        pitchers = mlp.apply(pitchers, mlp.load_predictions(pitcher_roster) if learned == "marcel"
+                             else mlp.load_predictions(path=mlp.PREDICTIONS_OWN))
     if ml_hitters:
         from bucco.models.ml import hitters as mlh
-        batters = mlh.apply(batters, mlh.load_predictions())
+        batters = mlh.apply(batters, mlh.load_predictions(
+            mlh.PREDICTIONS if learned == "marcel" else mlh.PREDICTIONS_OWN))
         batters = batters[batters["season"] >= mlh.FIRST_PREDICTED]
         pitchers = pitchers[pitchers["season"] >= mlh.FIRST_PREDICTED]
     if park_fit:
@@ -511,7 +517,8 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                       injury_sims=injury_sims, leverage=leverage,
                       injury_samples=injury_samples(batters, pitchers, path)
                       if injury_sims and not il_model else None,
-                      injury_probs=_il_predictions() if il_model else None, sim_cap=sim_cap)
+                      injury_probs=_il_predictions(learned) if il_model else None,
+                      sim_cap=sim_cap)
 
 
 def _optimizer_options(relative: bool, dh_age: float, roster_fill: float | None) -> dict | None:
@@ -523,10 +530,11 @@ def _optimizer_options(relative: bool, dh_age: float, roster_fill: float | None)
     return opts or None
 
 
-def _il_predictions() -> pd.DataFrame:
+def _il_predictions(learned: str = "marcel") -> pd.DataFrame:
     from bucco.models.ml import injuries
 
-    return injuries.load_predictions()
+    return injuries.load_predictions(injuries.PREDICTIONS if learned == "marcel"
+                                     else injuries.PREDICTIONS_OWN)
 
 
 def make_marcel_park_model() -> DepthChartModel:
@@ -610,6 +618,18 @@ def make_marcel_ml_il_sim_model() -> DepthChartModel:
                                             injury_sims=IL_SIMS, il_model=True, sim_cap=1.0,
                                             dh_age=lo.DH_AGE_CREDIT, **STAFF_SETTINGS),
                            name="marcel_ml_il_sim")
+
+
+def make_marcel_ml_il_sim_own_model() -> DepthChartModel:
+    """Factory for the registry: `marcel_ml_il_sim` with the learned models fitted on history
+    alone (no Marcel projection among their inputs: bucco.models.ml, PREDICTIONS_OWN) in place
+    of the Marcel-input fits. Marcel still supplies what the learned models do not replace:
+    defense, baserunning, start share."""
+    return DepthChartModel(load_marcel_data("optimized", ml_pitchers=True, ml_hitters=True,
+                                            injury_sims=IL_SIMS, il_model=True, sim_cap=1.0,
+                                            dh_age=lo.DH_AGE_CREDIT, learned="own",
+                                            **STAFF_SETTINGS),
+                           name="marcel_ml_il_sim_own")
 
 
 def make_marcel_parkfit_model() -> DepthChartModel:
