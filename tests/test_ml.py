@@ -129,3 +129,20 @@ def test_new_bats_get_the_pa_earlier_seasons_say_the_model_misses():
     assert out[(2012, 1)] == 250.0 and out[(2013, 1)] == 250.0   # needs two earlier seasons
     assert out[(2014, 1)] == pytest.approx(300.0)                 # 5 PA per run x 10 runs
     assert out[(2014, 2)] == 300.0 and out[(2014, 3)] == 100.0    # established, or below average
+
+
+def test_lineup_pa_give_a_good_bench_bat_the_time_his_weak_starter_loses():
+    spots = ["C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH"]
+    players = [(i, q, 600.0, 0.0) for i, q in enumerate(spots)]
+    players[1] = (1, "1B", 600.0, -25.0)                   # weak first baseman
+    players.append((9, "1B", 150.0, 20.0))                 # strong bat with a small role
+    b = pd.DataFrame([{"season": 2020, "mlbam_id": i, "player_name": f"b{i}", "age": 27,
+                       "pa": pa, "off_runs": off600 * pa / 600, "def_runs": 0.0,
+                       "fld_runs": 0.0} for i, q, pa, off600 in players])
+    b["war"] = b["off_runs"] / 10 + b["pa"] * 0.03
+    roster = b[["season", "mlbam_id"]].assign(player_type="batter", team_id=1)
+    positions = pd.DataFrame([{"season": 2020, "mlbam_id": i, "position": q, "games": 150}
+                              for i, q, _, _ in players])
+    x = mlh.lineup_features(b, roster, positions, [2020]).set_index("mlbam_id")
+    assert x.loc[9, "opt_pa_flat"] > 400 and x.loc[9, "opt_pa_flat"] > x.loc[1, "opt_pa_flat"]
+    assert x.loc[9, "opt_pa"] > 150

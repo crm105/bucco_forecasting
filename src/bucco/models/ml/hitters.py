@@ -72,6 +72,12 @@ PA_FEATURES = ["age", "season", "marcel_off600", "marcel_def600", "marcel_war600
                *OPENING_DAY, *CONTEXT] + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
 RATE_FEATURES = ["age", "season", "marcel_off600", *statcast_features("batter")] \
     + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
+# optional PA inputs (`fit_and_save(extra=...)`), kept out of PA_FEATURES, which the injured-list
+# model shares: the lineup optimizer's PA on the Opening Day roster with no caps, and the
+# injured-list model's predictions
+EXTRA_FEATURES = {"lineup": ["opt_pa", "opt_pa_flat", "opt_gap"],
+                  "il": ["il_exp_days", "il_any", "il_long"]}
+FLAT_ANCHOR = 600.0
 
 
 def _rates(x: pd.DataFrame) -> pd.DataFrame:
@@ -194,6 +200,47 @@ def frames(batters: pd.DataFrame, roster: pd.DataFrame,
     return rate.drop(columns=["act_pa", "act_runs"]), rows.drop(columns="act_pa")
 
 
+def lineup_features(batters: pd.DataFrame, roster: pd.DataFrame, positions: pd.DataFrame,
+                    seasons) -> pd.DataFrame:
+    """season, mlbam_id, opt_pa, opt_pa_flat: each rostered hitter's PA from the lineup optimizer
+    on his team's Opening Day roster (`batters`: Marcel rows, with the learned offense where there
+    is one), with no PA caps. opt_pa anchors each player's fatigue curve at his projected PA;
+    opt_pa_flat anchors everyone at FLAT_ANCHOR, so only talent, positions and the roster around
+    him decide (what the roster needs from him, whatever his past role). Only projections, so no
+    target-season information."""
+    from bucco.models.lineup_optimizer import optimize_league
+    from bucco.models.player_inputs import on_rosters
+
+    b = on_rosters(batters, roster, "batter").rename(columns={"pa": "plate_appearances"})
+    b = b.drop_duplicates(["season", "mlbam_id"])
+    out = []
+    for s in seasons:
+        rows, pos = b[b["season"] == s], positions[positions["season"] == s]
+        if rows.empty:
+            continue
+        cols = {}
+        for name, anchor in (("opt_pa", None), ("opt_pa_flat", FLAT_ANCHOR)):
+            alloc, _ = optimize_league(rows, pos, anchor_pa=anchor)
+            cols[name] = alloc[alloc["mlbam_id"] >= 0].groupby("mlbam_id")["pa"].sum()
+        x = pd.DataFrame(cols).reindex(rows["mlbam_id"].unique()).fillna(0.0)
+        out.append(x.rename_axis("mlbam_id").reset_index().assign(season=int(s)))
+        log.info("%d: lineup PA for %d hitters", s, len(x))
+    return pd.concat(out, ignore_index=True)
+
+
+def il_features() -> pd.DataFrame:
+    """season, mlbam_id, il_exp_days, il_any, il_long (chance of 91+ days): the injured-list
+    model's walk-forward predictions for hitters (bucco.models.ml.injuries; from its first
+    predicted season)."""
+    from bucco.models.ml import injuries
+
+    p = injuries.load_predictions()
+    p = p[p["kind"] == "batter"]
+    return pd.DataFrame({"season": p["season"], "mlbam_id": p["mlbam_id"],
+                         "il_exp_days": p["il_exp_days"], "il_any": 1 - p["p0"],
+                         "il_long": p["p4"] + p["p5"]})
+
+
 def _new_bat(rows: pd.DataFrame) -> np.ndarray:
     """Projected offense runs per 600 above average for hitters new to the majors, else 0."""
     new = (rows["mlb_prev"].fillna(0.0) < NEW_MLB_PA).to_numpy(dtype=float)
@@ -223,10 +270,29 @@ def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
     return out.clip(lower=0.0).reset_index()
 
 
-def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS) -> pd.DataFrame:
+def with_extra(rows: pd.DataFrame, extra, batters: pd.DataFrame, roster: pd.DataFrame,
+               off: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataFrame:
+    """PA rows with the EXTRA_FEATURES groups in `extra` (see `fit_and_save`); off: the learned
+    offense (season, mlbam_id, pred)."""
+    if "lineup" in extra:
+        with duckdb.connect(str(path), read_only=True) as con:
+            positions = con.sql("select season, mlbam_id, position, games "
+                                "from marts.player_position_games").df()
+        b = apply(batters, off.rename(columns={"pred": "ml_off600"}), path=path)
+        lineup = lineup_features(b, roster, positions, sorted(rows["season"].unique()))
+        rows = rows.merge(lineup, on=["season", "mlbam_id"], how="left")
+        rows["opt_gap"] = rows["opt_pa_flat"] - rows["pipe"]
+    if "il" in extra:
+        rows = rows.merge(il_features(), on=["season", "mlbam_id"], how="left")
+    return rows
+
+
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, extra: tuple[str, ...] = ()) -> pd.DataFrame:
     """Fit both models walk-forward for every season from FIRST_PREDICTED to the upcoming one and
     save season, mlbam_id, ml_pa (rostered hitters) and ml_off600 to `out` (None: don't save).
-    Holdout scores (each against our pipeline's PA or Marcel's rate) are in .attrs["scores"]."""
+    Holdout scores (each against our pipeline's PA or Marcel's rate) are in .attrs["scores"].
+    `extra`: EXTRA_FEATURES groups added to the PA model's inputs ("lineup": `lineup_features`
+    with the learned offense; "il": `il_features`)."""
     from bucco.models.player_inputs import (
         marcel_projections,
         marcel_rosters,
@@ -234,15 +300,18 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS) -> pd.DataFrame:
     )
 
     batters, _ = marcel_projections(*staff_projection_settings(), path=path)
-    rate, rows = frames(batters, marcel_rosters("mlb", path), path)
+    roster = marcel_rosters("mlb", path)
+    rate, rows = frames(batters, roster, path)
     upcoming = int(batters["season"].max())
     targets = [t for t in range(FIRST_PREDICTED, upcoming + 1) if t != 2020]
     rate_train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] >= MIN_RATE_PA)]
     log.info("Fitting hitter offense")
     off = walk_forward(rate_train, rate, RATE_FEATURES, targets, centered=True)
+    rows = with_extra(rows, extra, batters, roster, off, path)
+    feats = PA_FEATURES + [c for g in extra for c in EXTRA_FEATURES[g]]
     train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
     log.info("Fitting hitter PA")
-    pred = walk_forward(train, rows, PA_FEATURES, targets, centered=False)
+    pred = walk_forward(train, rows, feats, targets, centered=False)
     pred["pred"] = pred["pred"].clip(lower=0.0)
     pred = correct_new_bats(pred, rows)
     scores = {"offense": score(off, rate[rate["vol"] >= MIN_RATE_PA], centered=True,
