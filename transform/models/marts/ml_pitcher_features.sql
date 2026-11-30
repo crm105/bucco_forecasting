@@ -4,8 +4,8 @@
   Opening Day 40-man roster that season as a pitcher (or two-way player). Only history
   (int__ml_pitcher_seasons), age and Opening Day status; no projection.
 
-  * y1_* .. y4_*: his line one to four seasons before. Batters faced, innings, starts and games
-    are 0 for a season with no line; every other column is then null.
+  * y1_* .. y4_*: his line one to four seasons before. Batters faced, innings, starts, games
+    and their MLB parts are 0 for a season with no line; every other column is then null.
   * tot{n}_bf, tot{n}_ip, tot{n}_gs, tot{n}_games, tot{n}_il_days: totals over the last n
     seasons (n = 2, 3, 4).
   * avg{n}_*: the four run parts per 700 batters faced and the ground-out share, each season
@@ -18,9 +18,10 @@
     target season (0 innings for a completed season with none; null for the upcoming season).
 #}
 
-{% set lags = ['bf', 'ip', 'gs', 'games', 'gs_share', 'milb_share', 'milb_level', 'k700',
-               'bb700', 'hr700', 'other700', 'go', 'il_days', 'il_stints', 'on_60_day'] %}
-{% set volumes = ['bf', 'ip', 'gs', 'games'] %}
+{% set lags = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs', 'gs_share', 'milb_share',
+               'milb_level', 'k700', 'bb700', 'hr700', 'other700', 'go', 'il_days', 'il_stints',
+               'on_60_day'] %}
+{% set volumes = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs'] %}
 {% set rates = ['k700', 'bb700', 'hr700', 'other700', 'go'] %}
 
 with hist as (

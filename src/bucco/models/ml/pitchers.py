@@ -1,32 +1,32 @@
-"""Learned pitcher innings and rates, on top of Marcel.
+"""Learned pitcher rates and innings, from history alone (no Marcel inputs).
 
-Two models, fitted walk-forward and tuned per target season (bucco.models.ml.core):
+Two models, fitted walk-forward and tuned per target season (bucco.models.ml.core), on the dbt
+feature tables (bucco.models.ml.features: marts.ml_pitcher_features and Statcast):
 
-* innings: next season's innings for pitchers on a preseason roster (0 if none), with our
-  pipeline's innings (baseline innings x availability) as an input. The roster is the Opening Day
-  40-man ("mlb", marcel_ml_pitchers) or that plus each organization's minor-league depth
-  ("mlb_org": minor leaguers Marcel projects too, most of whom throw no MLB innings; tried, not
-  adopted, see docs/R&D/ml_playing_time.md);
 * rate: next season's park-neutral FIP-based runs above average per 9 innings, for every pitcher
-  Marcel projects, fitted on pitchers who threw 30+ innings (weighted by innings), with Marcel's
-  rate as an input.
+  with an MLB or minor-league line in the four seasons before or on an Opening Day 40-man
+  roster; fitted on pitchers who threw MIN_RATE_IP+ innings (weighted by innings), from 2004.
+* innings: next season's MLB innings for every pitcher on an Opening Day 40-man roster (0 if
+  none), from 2009; plain RMSE. Its inputs add the rate model's out-of-sample prediction for
+  that season (ml_runs9), Opening Day status this season and last, and roster context
+  (`roster_context`: rank by that prediction on the staff and among its starters (average start
+  share over three seasons 0.5 or more) or relievers, how many of each, a starter's gap to the
+  fifth-best starter, his share of the team's and the starters' recent MLB innings).
 
-Inputs, from the three seasons before (`history`): MLB and minor-league lines combined as one
-season (batters faced, innings, starts, games, start share, the four FIP run parts per 700
-batters faced, against each league), the share of batters faced in the minors and the average
-minor-league level, ground-out share against the league, injured-list days, stints and 60-day
-stints; plus age, the season, Marcel's start share, rate and WAR per 180 innings, and Opening Day
-status this season and last (on the 40-man, on the injured list); the innings model also gets
-roster context (`roster_context`: rank in his team's rotation or bullpen), and the rate model
-Statcast inputs (`core.with_statcast`: contact against, whiff and chase rates, pitch speed;
-from 2015). Unknown values (injured list
-before 2009, minor leagues before 2006) are left missing; the trees handle them.
+History inputs (features.history): four seasons of MLB and minor-league lines combined (batters
+faced, innings, starts, games, their MLB parts, start share, the four FIP run parts per 700
+batters faced against each league, ground-out share, the share in the minors and their level,
+injured-list days, stints and 60-day stints), totals and plain averages over 2 to 4 seasons,
+last season's second half, and Statcast (contact against, whiff and chase rates, pitch speed,
+spin and break; three seasons, their average and the latest change; from 2016).
 
-Fitting takes about half an hour (longer with organization depth), so `fit_and_save` (`bucco
-fit-ml --targets pitchers [--roster mlb_org]`) saves every season's predictions to
-PREDICTIONS[roster]; `apply` swaps them into Marcel's pitcher projections. Innings are learned
-from 2012 (the first season with two earlier roster seasons to tune on); earlier seasons
-keep the pipeline's. See docs/R&D/ml_playing_time.md.
+`marcel=True` adds Marcel's rate, WAR per 180 innings, start share and our pipeline's innings
+(baseline innings x availability) as inputs (MARCEL), for comparison only.
+
+`fit_and_save` (`bucco fit-ml --targets pitchers`) saves predictions to PREDICTIONS_OWN; `apply`
+swaps learned innings and rates into Marcel's pitcher projections for the marcel_ml_* models,
+which read PREDICTIONS (the Marcel-input fit they were built on). See
+docs/R&D/ml_without_marcel.md.
 """
 
 from __future__ import annotations
@@ -38,174 +38,135 @@ import numpy as np
 import pandas as pd
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
-from bucco.models.ml.core import (
-    FIRST_MILB_SEASON,
-    LEVEL,
-    OPENING_DAY,
-    SHORTENED,
-    lagged,
-    opening_day,
-    score,
-    statcast_features,
-    walk_forward,
-    with_il,
-    with_statcast,
-)
+from bucco.models.ml import features as fx
+from bucco.models.ml.core import OPENING_DAY, SHORTENED, opening_day, score, walk_forward
 
 log = logging.getLogger(__name__)
 
 PREDICTIONS = {"mlb": CACHE_DIR / "derived" / "ml_pitchers.parquet",
                "mlb_org": CACHE_DIR / "derived" / "ml_pitchers_org.parquet"}
+PREDICTIONS_OWN = CACHE_DIR / "derived" / "ml_pitchers_own.parquet"
 FIRST_PREDICTED = 2012          # first season with learned values
 FIRST_TRAIN = {"innings": 2009, "rate": 2004}
 MIN_RATE_IP = 30.0
-PARTS = ["k_runs", "bb_runs", "hr_runs", "other_runs"]
-LAGS = ["bf", "ip", "gs", "games", "gs_share", "milb_share", "milb_level", "k700", "bb700",
-        "hr700", "other700", "go", "il_days", "il_stints", "on_60_day"]
-VOLUMES = ("bf", "ip", "gs", "games")
+SP_SHARE = 0.5                  # average start share that makes a starter in roster context
+CONTEXT = ["ctx_q", "ctx_rank_team", "ctx_sp", "ctx_rot_rank", "ctx_n_sp", "ctx_rp_rank",
+           "ctx_n_rp", "ctx_role_share", "ctx_team_role", "ctx_gap5", "ctx_rot_role"]
+MARCEL = ["marcel_fip9", "marcel_war180", "start_share", "pipe"]
+RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
+INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-def history(path=DUCKDB_PATH) -> pd.DataFrame:
-    """One row per pitcher and season: MLB and minor-league lines combined (see module notes)."""
+def features(model: str, marcel: bool = False) -> list[str]:
+    """Inputs of "rate" or "innings", with Marcel's (MARCEL; rate: his rate and start share) if
+    `marcel`."""
+    base = RATE_FEATURES if model == "rate" else INNINGS_FEATURES
+    extra = (["marcel_fip9", "start_share"] if model == "rate" else MARCEL) if marcel else []
+    return base + extra
+
+
+def marcel_inputs(path=DUCKDB_PATH) -> pd.DataFrame:
+    """season, mlbam_id and MARCEL, from marcel_staff_optimized's pitcher projections."""
+    from bucco.models.player_inputs import marcel_projections, staff_projection_settings
+
+    _, p = marcel_projections(*staff_projection_settings(), path=path)
+    return pd.DataFrame({"season": p["season"], "mlbam_id": p["mlbam_id"],
+                         "marcel_fip9": p["runs_per_ip"] * 9,
+                         "marcel_war180": p["war"] / p["ip"].where(p["ip"] > 0) * 180,
+                         "start_share": p["start_share"],
+                         "pipe": p["ip"]}).drop_duplicates(["season", "mlbam_id"])
+
+
+def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None
+           ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(rate rows: everyone in marts.ml_pitcher_features, target y = MLB runs per 9, weight vol =
+    MLB innings; innings rows: pitchers on an Opening Day 40-man roster from 2009, target y = MLB
+    innings (0 if none), vol = 1, with Opening Day status). Targets are unknown for the upcoming
+    season. `marcel` (`marcel_inputs`): merged in where Marcel has a projection."""
     with duckdb.connect(str(path), read_only=True) as con:
-        lg = con.sql("select season, team_games from marts.league_seasons").df()
-        mlb = con.sql("select season, mlbam_id, bf, outs, gs, games, ground_outs, air_outs, "
-                + ", ".join(f"{p}_neutral as {p}" for p in PARTS)
-                + " from marts.player_pitching_seasons").df()
-        minor = con.sql("select season, mlbam_id, level, bf, outs, gs, games, " + ", ".join(PARTS)
-                  + " from marts.minor_pitching_seasons").df()
-        il = con.sql("select season, mlbam_id, il_days, il_stints, on_60_day "
-               "from marts.player_il_seasons").df()
-    scale = mlb["season"].map(dict(zip(lg["season"], 162.0 / lg["team_games"].clip(lower=1),
-                                       strict=True)))
-    for c in ["bf", "outs", "gs", "games", *PARTS]:
-        mlb[c] = mlb[c] * scale
-    minor["lvl"] = minor["level"].map(LEVEL) * minor["bf"]
-    minor = minor.groupby(["season", "mlbam_id"])[["bf", "outs", "gs", "games", "lvl", *PARTS]] \
-        .sum().reset_index()
-    minor["milb_level"] = minor["lvl"] / minor["bf"].replace(0, np.nan)
-    g = mlb.merge(minor.drop(columns="lvl"), on=["season", "mlbam_id"], how="outer",
-                  suffixes=("", "_m"))
-    for c in ["bf", "outs", "gs", "games", *PARTS]:
-        g[c] = g[c].fillna(0) + g[f"{c}_m"].fillna(0)
-    g["milb_share"] = g["bf_m"].fillna(0) / g["bf"].replace(0, np.nan)
-    g.loc[g["season"] < FIRST_MILB_SEASON, ["milb_share", "milb_level"]] = np.nan
-    bf = g["bf"].replace(0, np.nan)
-    for p in PARTS:
-        g[p.replace("_runs", "700")] = g[p] / bf * 700
-    g["ip"] = g["outs"] / 3
-    g["gs_share"] = g["gs"] / g["games"].replace(0, np.nan)
-    go = mlb["ground_outs"] / (mlb["ground_outs"] + mlb["air_outs"]).replace(0, np.nan)
-    lg_go = mlb.assign(go=go).dropna(subset=["go"]).groupby("season").apply(
-        lambda x: np.average(x["go"], weights=x["bf"]) if x["bf"].sum() > 0 else np.nan,
-        include_groups=False)
-    g["go"] = g["ground_outs"] / (g["ground_outs"] + g["air_outs"]).replace(0, np.nan) \
-        - g["season"].map(lg_go)
-    g = with_il(g, il)
-    return g[["season", "mlbam_id", *LAGS]]
+        status = con.sql("select season, mlbam_id, il_group "
+                         "from marts.player_preseason_status").df()
+    f = fx.load("pitcher", path)
+    if marcel is not None:
+        f = f.merge(marcel, on=["season", "mlbam_id"], how="left")
+    rate = f.copy()
+    rate["y"] = rate["target_runs"] / rate["target_ip"].where(rate["target_ip"] > 0) * 9
+    rate["vol"] = rate["target_ip"].fillna(0.0)
+    rows = f[f["on_od_40"] & (f["season"] >= FIRST_TRAIN["innings"])] \
+        .rename(columns={"od_team_id": "team_id"})
+    rows = opening_day(rows, status)
+    rows["y"] = rows["target_ip"]
+    rows["vol"] = 1.0
+    return rate, rows.reset_index(drop=True)
 
 
 def roster_context(rows: pd.DataFrame) -> pd.DataFrame:
-    """Where each rostered pitcher stands on his team (rows: season, team_id, mlbam_id, pipe,
-    start_share, marcel_war180): his rank by Marcel's WAR per 180 innings on the staff and among
-    its starters (start share 0.5 or more) or relievers, how many of each there are, a starter's
-    gap to the team's fifth-best starter, his share of the team's pipeline innings and the
-    starters' pipeline innings."""
-    q = rows["marcel_war180"].fillna(-5.0)
+    """Where each rostered pitcher stands on his team (rows: season, team_id, mlbam_id, ml_runs9,
+    avg3_gs_share, y1-y2 mlb_ip). Quality ctx_q is the learned rate (runs above average per 9);
+    a starter has an average start share of SP_SHARE or more over the last three seasons; his
+    role is his average MLB innings over the last two. Returns rows with CONTEXT."""
+    rows = rows.copy()
+    rows["ctx_q"] = rows["ml_runs9"]
+    q = rows["ctx_q"].fillna(-5.0)
     team = [rows["season"], rows["team_id"]]
-    sp = rows["start_share"] >= 0.5
-    rows = rows.assign(ctx_sp=sp.astype(float))
+    sp = rows["avg3_gs_share"].fillna(0.0) >= SP_SHARE
+    role = (rows["y1_mlb_ip"] + rows["y2_mlb_ip"]) / 2.0
+    rows["ctx_sp"] = sp.astype(float)
     rows["ctx_rank_team"] = q.groupby(team).rank(ascending=False)
     rows["ctx_rot_rank"] = q.where(sp).groupby(team).rank(ascending=False)
     rows["ctx_rp_rank"] = q.where(~sp).groupby(team).rank(ascending=False)
     rows["ctx_n_sp"] = sp.groupby(team).transform("sum")
     rows["ctx_n_rp"] = (~sp).groupby(team).transform("sum")
-    rows["ctx_team_pipe"] = rows["pipe"].groupby(team).transform("sum")
-    rows["ctx_pipe_share"] = rows["pipe"] / rows["ctx_team_pipe"]
+    rows["ctx_team_role"] = role.groupby(team).transform("sum")
+    rows["ctx_role_share"] = role / rows["ctx_team_role"].where(rows["ctx_team_role"] > 0)
     fifth = q.where(sp).groupby(team).transform(
         lambda s: s.nlargest(5).min() if s.notna().sum() >= 5 else np.nan)
     rows["ctx_gap5"] = (q - fifth).where(sp)
-    rows["ctx_rot_ip"] = rows["pipe"].where(sp).groupby(team).transform("sum")
+    rows["ctx_rot_role"] = role.where(sp).groupby(team).transform("sum")
     return rows
 
 
-def frames(pitchers: pd.DataFrame, roster: pd.DataFrame,
-           path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(rate rows: every Marcel pitcher projection; innings rows: those on `roster`),
-    with inputs, target y (NaN for the upcoming season) and weight vol."""
-    from bucco.models.player_inputs import on_rosters
-
-    with duckdb.connect(str(path), read_only=True) as con:
-        status = con.sql("select season, mlbam_id, il_group "
-                         "from marts.player_preseason_status").df()
-        actual = con.sql("select season, mlbam_id, outs / 3.0 as act_ip, "
-                         "pitching_runs_neutral as act_runs "
-                         "from marts.player_pitching_seasons").df()
-    hist = history(path)
-    p = pitchers[["season", "mlbam_id", "age", "ip", "runs_per_ip", "war", "start_share"]].copy()
-    p["marcel_fip9"] = p["runs_per_ip"] * 9
-    p["marcel_war180"] = p["war"] / p["ip"].where(p["ip"] > 0) * 180
-    p = lagged(p.drop(columns=["runs_per_ip", "war"]), hist, LAGS, VOLUMES)
-    p = p.merge(actual, on=["season", "mlbam_id"], how="left")
-    last = int(actual["season"].max())
-    rate = with_statcast(p, "pitcher", path)
-    rate["y"] = rate["act_runs"] / rate["act_ip"].where(rate["act_ip"] > 0) * 9
-    rate["vol"] = rate["act_ip"]
-    on = on_rosters(pitchers[["season", "mlbam_id", "ip"]], roster, "pitcher")
-    inn = on[["season", "mlbam_id", "team_id", "ip"]].rename(columns={"ip": "pipe"}) \
-        .drop_duplicates(["season", "mlbam_id"]).merge(p.drop(columns="ip"),
-                                                       on=["season", "mlbam_id"])
-    inn = opening_day(roster_context(inn), status)
-    inn["y"] = inn["act_ip"].fillna(0.0).where(inn["season"] <= last)
-    inn["vol"] = 1.0
-    return rate, inn
+def innings_rows(rows: pd.DataFrame, runs9: pd.DataFrame) -> pd.DataFrame:
+    """Innings rows with the rate model's predictions (runs9: season, mlbam_id, pred) as ml_runs9
+    and roster context."""
+    rows = rows.merge(runs9.rename(columns={"pred": "ml_runs9"}), on=["season", "mlbam_id"],
+                      how="left")
+    return roster_context(rows)
 
 
-RATE_FEATURES = ["age", "season", "start_share", *statcast_features("pitcher")] \
-    + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
-CONTEXT = ["ctx_rank_team", "ctx_sp", "ctx_rot_rank", "ctx_n_sp", "ctx_rp_rank", "ctx_n_rp",
-           "ctx_pipe_share", "ctx_team_pipe", "ctx_gap5", "ctx_rot_ip"]
-INNINGS_FEATURES = ["age", "season", "start_share", "marcel_fip9", "marcel_war180", *CONTEXT,
-                    *OPENING_DAY] + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
-
-
-def fit_and_save(path=DUCKDB_PATH, out=None, roster_source: str = "mlb",
-                 save: bool = True) -> pd.DataFrame:
-    """Fit both models walk-forward for every season from FIRST_PREDICTED to the upcoming one
-    and save season, mlbam_id, ml_ip (pitchers on `roster_source`'s rosters) and ml_runs9 to
-    `out` (default PREDICTIONS[roster_source]; not saved without `save`). Holdout scores (each
-    model against Marcel's or the pipeline's value) are in .attrs["scores"]."""
-    if roster_source not in PREDICTIONS:
-        raise ValueError(f"roster_source must be one of {sorted(PREDICTIONS)}")
-    out = out or PREDICTIONS[roster_source]
-    from bucco.models.player_inputs import (
-        marcel_projections,
-        marcel_rosters,
-        staff_projection_settings,
-    )
-
-    _, pitchers = marcel_projections(*staff_projection_settings(), path=path)
-    rate, inn = frames(pitchers, marcel_rosters(roster_source, path), path)
-    upcoming = int(pitchers["season"].max())
-    targets = range(FIRST_PREDICTED, upcoming + 1)
-    targets = [t for t in targets if t not in SHORTENED]
-    rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] >= MIN_RATE_IP)]
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) -> pd.DataFrame:
+    """Fit both models walk-forward (rate for every season from 2009, innings from
+    FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
+    (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
+    .attrs: "scores", "rows", "rate" and "models" (rate, innings: target season -> fitted
+    model)."""
+    rate, inn = frames(path, marcel_inputs(path) if marcel else None)
+    upcoming = int(rate["season"].max())
+    rate_targets = [t for t in range(FIRST_TRAIN["innings"], upcoming + 1) if t not in SHORTENED]
+    targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
+    rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] >= MIN_RATE_IP)
+                      & rate["y"].notna()]
     log.info("Fitting pitcher rates")
-    runs9 = walk_forward(rate_train, rate, RATE_FEATURES + ["marcel_fip9"], targets, True)
-    inn_train = inn[(inn["season"] >= FIRST_TRAIN["innings"]) & inn["y"].notna()]
+    models = {"rate": {}, "innings": {}}
+    runs9 = walk_forward(rate_train, rate, features("rate", marcel), rate_targets, True,
+                         models=models["rate"])
+    inn = innings_rows(inn, runs9)
     log.info("Fitting pitcher innings")
-    ip = walk_forward(inn_train, inn, INNINGS_FEATURES + ["pipe"], targets, False)
-    preds = runs9.rename(columns={"pred": "ml_runs9"}).merge(
+    ip = walk_forward(inn[inn["y"].notna()], inn, features("innings", marcel), targets, False,
+                      models=models["innings"])
+    ip["pred"] = ip["pred"].clip(lower=0.0)
+    scored = rate[(rate["vol"] >= MIN_RATE_IP) & (rate["season"] >= FIRST_PREDICTED)]
+    scores = {"rate": score(runs9, scored, centered=True,
+                            baseline="marcel_fip9" if marcel else None),
+              "innings": score(ip, inn, centered=False, baseline="pipe" if marcel else None)}
+    preds = runs9[runs9["season"] >= FIRST_PREDICTED].rename(columns={"pred": "ml_runs9"}).merge(
         ip.rename(columns={"pred": "ml_ip"}), on=["season", "mlbam_id"], how="outer")
-    preds["ml_ip"] = preds["ml_ip"].clip(lower=0.0)
-    scored = rate[rate["vol"] >= MIN_RATE_IP]
-    scores = {"rate": score(runs9, scored, centered=True, baseline="marcel_fip9"),
-              "innings": score(ip.assign(pred=ip["pred"].clip(lower=0.0)), inn, centered=False,
-                               baseline="pipe")}
-    if save:
+    if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         preds.to_parquet(out)
-    preds.attrs["scores"] = scores
+        runs9.rename(columns={"pred": "ml_runs9"}).to_parquet(out.with_name(
+            out.stem + "_rate_all.parquet"))
+    preds.attrs.update(scores=scores, rows=inn, rate=rate, models=models)
     return preds
 
 
@@ -216,9 +177,17 @@ def load_predictions(roster_source: str = "mlb", path=None) -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
+def load_rate_all(path=PREDICTIONS_OWN) -> pd.DataFrame:
+    """The rate model's predictions for every season from 2009 (season, mlbam_id, ml_runs9)."""
+    p = path.with_name(path.stem + "_rate_all.parquet")
+    if not p.exists():
+        raise RuntimeError(f"{p} not found. Run `bucco fit-ml --targets pitchers` first.")
+    return pd.read_parquet(p)
+
+
 def apply(pitchers: pd.DataFrame, preds: pd.DataFrame) -> pd.DataFrame:
-    """Marcel pitcher projections with the learned innings (ml_ip) and rates (ml_runs9) where
-    there are any: runs, WAR and starts follow; the replacement level stays by start share."""
+    """Marcel pitcher projections with the learned innings (ml_ip) and rates (ml_runs9) where there
+    are any: runs, WAR and starts follow; the replacement level stays by start share."""
     p = pitchers.merge(preds[["season", "mlbam_id", "ml_ip", "ml_runs9"]]
                        .drop_duplicates(["season", "mlbam_id"]),
                        on=["season", "mlbam_id"], how="left")

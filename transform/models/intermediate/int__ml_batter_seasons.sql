@@ -11,6 +11,9 @@
   Rates (k, bbr, hrr, sbr: per PA; iso: per at-bat; babip) are differences from that season's
   MLB average (each player's rate weighted by his PA). Injured-list days, stints and 60-day
   stints are 0 for a season with none from 2009 and null before (unknown).
+
+  MLB only: mlb_pa (scaled like pa), pos600 (FanGraphs positional adjustment per 600 PA, by
+  where he played) and bsr600 (stolen-base runs per 600 PA); null without an MLB line.
 #}
 
 {% set counts = ['pa', 'ab', 'h', 'doubles', 'triples', 'hr', 'bb', 'so', 'sb', 'sf'] %}
@@ -30,6 +33,8 @@ mlb as (
         b.mlbam_id,
         b.games * league.scale as games,
         b.off_runs_neutral * league.scale as runs,
+        b.positional_runs / nullif(b.pa, 0) * 600 as pos600,
+        b.baserunning_runs / nullif(b.pa, 0) * 600 as bsr600,
         {% for c in counts %}
         b.{{ c }} * league.scale as {{ c }}{{ "," if not loop.last }}
         {% endfor %}
@@ -81,6 +86,9 @@ combined as (
         {% endfor %}
         coalesce(mlb.runs, 0) + coalesce(minor.runs, 0) as runs,
         coalesce(minor.pa, 0) as milb_pa,
+        coalesce(mlb.pa, 0) as mlb_pa,
+        mlb.pos600,
+        mlb.bsr600,
         minor.milb_level
     from mlb
     full outer join minor
@@ -124,6 +132,9 @@ select
     rated.mlbam_id,
     rated.pa,
     rated.games,
+    rated.mlb_pa,
+    rated.pos600,
+    rated.bsr600,
     case when rated.season >= {{ first_milb }}
          then rated.milb_pa / nullif(rated.pa, 0) end as milb_share,
     case when rated.season >= {{ first_milb }} then rated.milb_level end as milb_level,

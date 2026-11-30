@@ -41,7 +41,7 @@ from datetime import date
 import pandas as pd
 
 from bucco import forecast
-from bucco.config import DATA_DIR, TRANSFORM_DIR
+from bucco.config import DATA_DIR, REPORTS_DIR, TRANSFORM_DIR
 from bucco.evaluate import backtest, leaderboard, projection_report, team_war
 from bucco.extract import (
     mlb_api,
@@ -207,29 +207,39 @@ def _evaluate(args: argparse.Namespace) -> None:
 
 
 def _fit_ml(args: argparse.Namespace) -> None:
-    """Fit the learned player models walk-forward, print their holdout scores and save their
-    predictions."""
+    """Fit the learned player models walk-forward, print their player-level holdout accuracy
+    against the production fits, write SHAP plots and save their predictions."""
     from bucco.models.ml import hitters, injuries, pitchers
+    from bucco.models.ml import report as mlr
 
     fmt = {"float_format": lambda x: f"{x:.3f}"}
-    if "pitchers" in args.targets:
-        preds = pitchers.fit_and_save(roster_source=args.roster, save=not args.no_save)
-        for name, table in preds.attrs["scores"].items():
-            print(f"Pitcher {name} (holdout RMSE; baseline: Marcel or our pipeline):")
-            print(table.to_string(**fmt), "\n")
+    shap_dir = REPORTS_DIR / "ml"
+    weights = None
+    for family, module in (("pitchers", pitchers), ("hitters", hitters)):
+        if family not in args.targets:
+            continue
+        preds = module.fit_and_save(out=None if args.no_save else module.PREDICTIONS_OWN,
+                                    marcel=args.marcel)
+        weights = weights if weights is not None else mlr.production_weights()
+        pt, _, rate_model, _, _, kind = mlr.FAMILIES[family]
+        time_t, rate_t = mlr.compare_to_production(family, preds, weights[kind])
+        print(f"{family.capitalize()[:-1]} {pt} (holdout, players both predict; WAR-weighted: "
+              "each miss at the production model's projected WAR rate):")
+        print(mlr.wide(time_t, ["players", "RMSE", "WAR-weighted", "bias"]).to_string(**fmt),
+              "\n")
+        print(f"{family.capitalize()[:-1]} {rate_model} (holdout RMSE, centered, weighted by "
+              "actual playing time):")
+        print(mlr.wide(rate_t, ["players", "RMSE"]).to_string(**fmt), "\n")
+        for model, imp in mlr.fit_shap_plots(family, preds, shap_dir).items():
+            print(f"Top inputs of the {model} model (mean |SHAP|): "
+                  + ", ".join(f"{k} {v:.2f}" for k, v in imp.head(8).items()))
+        print(f"SHAP plots in {shap_dir}\n")
         if not args.no_save:
-            print(f"Saved {len(preds)} pitcher predictions, {preds['season'].min()}-"
-                  f"{preds['season'].max()}, to {pitchers.PREDICTIONS[args.roster]}")
-    if "hitters" in args.targets:
-        preds = hitters.fit_and_save(out=None if args.no_save else hitters.PREDICTIONS)
-        for name, table in preds.attrs["scores"].items():
-            print(f"Hitter {name} (holdout RMSE; baseline: Marcel or our pipeline):")
-            print(table.to_string(**fmt), "\n")
-        if not args.no_save:
-            print(f"Saved {len(preds)} hitter predictions, {preds['season'].min()}-"
-                  f"{preds['season'].max()}, to {hitters.PREDICTIONS}")
+            print(f"Saved {len(preds)} {family[:-1]} predictions, {preds['season'].min()}-"
+                  f"{preds['season'].max()}, to {module.PREDICTIONS_OWN}")
     if "injuries" in args.targets:
-        preds = injuries.fit_and_save(out=None if args.no_save else injuries.PREDICTIONS)
+        preds = injuries.fit_and_save(out=None if args.no_save else injuries.PREDICTIONS_OWN,
+                                      marcel=args.marcel)
         for kind, table in preds.attrs["scores"].items():
             print(f"{kind.capitalize()} injured-list time (holdout; base: earlier seasons' bin "
                   "shares; last: last season's days):")
@@ -238,7 +248,7 @@ def _fit_ml(args: argparse.Namespace) -> None:
             print(preds.attrs["calibration"][kind].to_string(**fmt), "\n")
         if not args.no_save:
             print(f"Saved {len(preds)} injured-list predictions, {preds['season'].min()}-"
-                  f"{preds['season'].max()}, to {injuries.PREDICTIONS}")
+                  f"{preds['season'].max()}, to {injuries.PREDICTIONS_OWN}")
 
 
 def _forecast(args: argparse.Namespace) -> None:
@@ -446,19 +456,19 @@ def main(argv: list[str] | None = None) -> None:
     ev.set_defaults(func=_evaluate)
 
     fml = commands.add_parser("fit-ml",
-                              help="fit the learned player models (pitcher innings and rates, "
-                                   "hitter PA), print their holdout scores and save their "
-                                   "predictions for marcel_ml_pitchers and marcel_ml_hitter_pa")
+                              help="fit the learned player models (pitcher rates and innings, "
+                                   "hitter offense and PA, injured-list time) from history "
+                                   "alone, print their player-level holdout accuracy against "
+                                   "the production fits, write SHAP plots to reports/ml and "
+                                   "save their predictions")
     fml.add_argument("--targets", nargs="*", choices=["pitchers", "hitters", "injuries"],
                      default=["pitchers", "hitters"],
                      help="default: pitchers and hitters (injuries: injured-list time, for the "
                           "injury simulation)")
     fml.add_argument("--no-save", action="store_true",
                      help="score only; keep the saved predictions")
-    fml.add_argument("--roster", choices=["mlb", "mlb_org"], default="mlb",
-                     help="rosters the innings model learns on: Opening Day 40-man (mlb, for "
-                          "marcel_ml_pitchers) or plus minor-league depth (mlb_org, an "
-                          "experiment: load_marcel_data(pitcher_roster='mlb_org'))")
+    fml.add_argument("--marcel", action="store_true",
+                     help="add Marcel's projection as an input (for comparison only)")
     fml.set_defaults(func=_fit_ml)
 
     args = parser.parse_args(argv)

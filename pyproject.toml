@@ -17,6 +17,8 @@ dependencies = [
     "dbt-duckdb>=1.9",
     "statsmodels>=0.15.0",
     "scikit-learn>=1.5",
+    "shap>=0.51.0",
+    "matplotlib>=3.11.2",
 ]
 
 [project.optional-dependencies]

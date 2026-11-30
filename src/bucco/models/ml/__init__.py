@@ -1,8 +1,11 @@
-"""Learned player models (gradient-boosted trees) on top of Marcel.
+"""Learned player models (gradient-boosted trees), from history alone.
 
-* `core`: walk-forward fitting with per-season tuning, lagged history, Opening Day status, scores.
-* `pitchers`: pitcher innings and FIP-based rates (`marcel_ml_pitchers`).
-* `hitters`: hitter plate appearances, used as given (`marcel_ml_hitter_pa`).
+* `features`: the inputs, from the dbt feature tables (marts.ml_*_features).
+* `core`: walk-forward fitting with per-season tuning, Opening Day status, scores.
+* `pitchers`: pitcher FIP-based rates and innings.
+* `hitters`: hitter offense and plate appearances.
+* `injuries`: injured-list time.
+* `report`: player-level holdout accuracy and SHAP plots.
 
 `bucco fit-ml` fits them and saves each one's predictions; the registered models read those.
 """

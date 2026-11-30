@@ -1,5 +1,6 @@
 """Shared machinery for the learned player models: walk-forward fitting with per-season tuning,
-lagged history, Opening Day status, and player-level scores.
+Opening Day status, and player-level scores. (Their history inputs are built in dbt; see
+bucco.models.ml.features.)
 
 Every model is a gradient-boosted tree regressor (scikit-learn's HistGradientBoostingRegressor)
 fitted walk-forward: a target season's model sees only earlier seasons. Its settings are chosen
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import os
 
 import numpy as np
 import pandas as pd
@@ -25,78 +27,10 @@ DECAY = 0.9
 LEARNING_RATE = 0.05
 L2 = 1.0
 SHORTENED = {2020}
-LEVEL = {"AAA": 1, "AA": 2, "A+": 3, "A": 4}     # minor-league levels, highest first
-IL_COLUMNS = ("il_days", "il_stints", "on_60_day")
-FIRST_IL_SEASON = 2009                            # injured-list history is known from here
-FIRST_MILB_SEASON = 2006                          # minor-league lines are known from here
+# processes that try a season's grid settings at once (each single-threaded); BUCCO_ML_JOBS
+# overrides. Results are the same as one at a time (fixed random_state).
+JOBS = int(os.environ.get("BUCCO_ML_JOBS", min(len(GRID), os.cpu_count() or 1)))
 OPENING_DAY = ["on_40", "od_il_60", "od_il_short", "prev_il_60", "prev_il_short", "prev_on_40"]
-
-
-def lagged(rows: pd.DataFrame, hist: pd.DataFrame, cols: list[str],
-           volumes: tuple[str, ...] = ()) -> pd.DataFrame:
-    """`rows` (season, mlbam_id, ...) with `hist`'s `cols` for the three seasons before, as
-    y1_*, y2_*, y3_*. `volumes` (playing-time columns) are 0, not unknown, for a season with no
-    line."""
-    out = rows.copy()
-    for k in (1, 2, 3):
-        x = hist[["season", "mlbam_id", *cols]].assign(season=hist["season"] + k)
-        out = out.merge(x.rename(columns={c: f"y{k}_{c}" for c in cols}),
-                        on=["season", "mlbam_id"], how="left")
-        for c in volumes:
-            out[f"y{k}_{c}"] = out[f"y{k}_{c}"].fillna(0)
-    return out
-
-
-def with_il(g: pd.DataFrame, il: pd.DataFrame) -> pd.DataFrame:
-    """History rows with injured-list days, stints and 60-day stints: 0 if none from
-    FIRST_IL_SEASON, unknown before."""
-    g = g.merge(il, on=["season", "mlbam_id"], how="left")
-    known = g["season"] >= FIRST_IL_SEASON
-    for c in IL_COLUMNS:
-        g[c] = g[c].where(~known, g[c].fillna(0))
-    return g
-
-
-STATCAST = ["xwoba", "exit_velocity_avg", "launch_angle_avg", "barrel_batted_rate",
-            "hard_hit_percent", "sweet_spot_percent", "whiff_percent", "oz_swing_percent",
-            "z_swing_percent", "iz_contact_percent", "k_percent", "bb_percent"]
-STATCAST_ONLY = {"batter": ["sprint_speed"], "pitcher": ["fb_speed", "sl_speed"]}
-
-
-def statcast_features(kind: str) -> list[str]:
-    """Names of the inputs `with_statcast` adds for `kind` ("batter" or "pitcher")."""
-    extra = STATCAST + STATCAST_ONLY[kind]
-    return ([f"sc{k}_{c}" for k in (1, 2, 3) for c in [*extra, "sc_pa"]]
-            + [f"scavg_{c}" for c in extra])
-
-
-def with_statcast(rows: pd.DataFrame, kind: str, path=None) -> pd.DataFrame:
-    """`rows` (season, mlbam_id, ...) with Statcast leaderboard inputs (stg_savant__players, from
-    2015) for the three seasons before: each measure and its PA as sc1_* to sc3_*, and the
-    PA-weighted three-season average of each as scavg_*. Batters add sprint speed; pitchers add
-    fastball speed (the faster of four-seam and sinker) and slider speed. Missing before 2015."""
-    import duckdb
-
-    from bucco.config import DUCKDB_PATH
-
-    with duckdb.connect(str(path or DUCKDB_PATH), read_only=True) as con:
-        sc = con.execute("select * from staging.stg_savant__players where player_type = ?",
-                         [kind]).df()
-    sc["fb_speed"] = sc[["ff_speed", "si_speed"]].max(axis=1)
-    sc = sc.rename(columns={"pa": "sc_pa"})
-    extra = STATCAST + STATCAST_ONLY[kind]
-    cols = [*extra, "sc_pa"]
-    out = rows.copy()
-    for k in (1, 2, 3):
-        x = sc[["season", "mlbam_id", *cols]].assign(season=sc["season"] + k)
-        out = out.merge(x.rename(columns={c: f"sc{k}_{c}" for c in cols}),
-                        on=["season", "mlbam_id"], how="left")
-    for c in extra:
-        num = sum(out[f"sc{k}_{c}"].fillna(0) * out[f"sc{k}_sc_pa"].fillna(0) for k in (1, 2, 3))
-        den = sum(out[f"sc{k}_sc_pa"].fillna(0).where(out[f"sc{k}_{c}"].notna(), 0)
-                  for k in (1, 2, 3))
-        out[f"scavg_{c}"] = num / den.replace(0, np.nan)
-    return out
 
 
 def opening_day(rows: pd.DataFrame, status: pd.DataFrame) -> pd.DataFrame:
@@ -147,24 +81,44 @@ def rmse(pred, rows: pd.DataFrame, centered: bool) -> float:
     return float(np.sqrt(np.average((p - y) ** 2, weights=w)))
 
 
+def _grid_rmse(params, fit_rows, val, feats, target, centered):
+    return rmse(fit(fit_rows, feats, params, target).predict(val), val, centered)
+
+
+def _grid_log_loss(params, fit_rows, val, feats, target, n_classes):
+    return log_loss(fit_classifier(fit_rows, feats, params, target, n_classes).predict(val),
+                    val["y"])
+
+
+def _parallel(fn, grid, *args) -> list[float]:
+    """fn(params, *args) for each grid setting, in JOBS single-threaded processes."""
+    if JOBS <= 1:
+        return [fn(p, *args) for p in grid]
+    from joblib import Parallel, delayed
+
+    return Parallel(n_jobs=JOBS, inner_max_num_threads=1)(delayed(fn)(p, *args) for p in grid)
+
+
 def walk_forward(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: list[str],
-                 targets, centered: bool, grid: list[dict] | None = None) -> pd.DataFrame:
+                 targets, centered: bool, grid: list[dict] | None = None,
+                 models: dict | None = None) -> pd.DataFrame:
     """For each target season: choose `grid` settings (default GRID) on the two seasons before it
     (fitted on the seasons before those), refit on every season before it and predict
     `predict_rows` of that season. train_rows need season, y, vol and the features. Returns
-    season, mlbam_id, pred."""
+    season, mlbam_id, pred. `models`, if given, is filled: target season -> its fitted model."""
     grid = grid or GRID
     usable = train_rows[~train_rows["season"].isin(SHORTENED)]
     out = []
+    models = models if models is not None else {}
     for t in targets:
         prior = sorted(s for s in usable["season"].unique() if s < t)
         val_seasons = prior[-2:]
         fit_rows = usable[usable["season"] < min(val_seasons)]
         val = usable[usable["season"].isin(val_seasons)]
-        scores = [rmse(fit(fit_rows, feats, p, min(val_seasons)).predict(val), val, centered)
-                  for p in grid]
+        scores = _parallel(_grid_rmse, grid, fit_rows, val, feats, min(val_seasons), centered)
         best = grid[int(np.argmin(scores))]
         model = fit(usable[usable["season"] < t], feats, best, t)
+        models[t] = model
         rows = predict_rows[predict_rows["season"] == t]
         out.append(rows[["season", "mlbam_id"]].assign(pred=model.predict(rows)))
         log.info("%d: %s", t, best)
@@ -216,8 +170,8 @@ def walk_forward_proba(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, fea
         val_seasons = prior[-2:]
         fit_rows = usable[usable["season"] < min(val_seasons)]
         val = usable[usable["season"].isin(val_seasons)]
-        scores = [log_loss(fit_classifier(fit_rows, feats, p, min(val_seasons), n_classes)
-                           .predict(val), val["y"]) for p in grid]
+        scores = _parallel(_grid_log_loss, grid, fit_rows, val, feats, min(val_seasons),
+                           n_classes)
         best = grid[int(np.argmin(scores))]
         model = fit_classifier(usable[usable["season"] < t], feats, best, t, n_classes)
         rows = predict_rows[predict_rows["season"] == t]

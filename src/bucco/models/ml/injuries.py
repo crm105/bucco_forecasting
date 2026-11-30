@@ -4,16 +4,18 @@ For every hitter and pitcher on an Opening Day 40-man roster, a tree classifier
 (`core.walk_forward_proba`, fitted walk-forward and tuned on log loss per target season) gives
 the chance that his injured-list days next season fall in each of BINS: none, 1-20, 21-45,
 46-90, 91-140, 141 or more. Hitters and pitchers get separate models, on the same rows and
-inputs as the learned PA and innings models (bucco.models.ml.hitters, .pitchers): three seasons
-of playing time, rates, injured-list days, stints and 60-day stints, age, Opening Day status
-(on the 60-day or a short list) this season and last, Marcel's projection and roster context.
+inputs as the learned PA and innings models (bucco.models.ml.hitters, .pitchers): four seasons
+of playing time, rates, injured-list days, stints and 60-day stints, totals and averages, last
+season's second half, Statcast, age, Opening Day status (on the 60-day or a short list) this
+season and last, the learned rate and roster context. No Marcel input.
 
 The bins give each player his own distribution of time lost, for the injury simulation
 (bucco.models.injury_sim): a draw picks a bin by its probability, then a day count uniformly
 within it (`draw_days`), and his availability is 1 - days / SEASON_DAYS. Injured-list days are
 known from 2009 (marts.player_il_seasons), so models are fitted from the 2009 target season and
 predicted from FIRST_PREDICTED. `fit_and_save` (`bucco fit-ml --targets injuries`) saves every
-season's probabilities to PREDICTIONS. See docs/R&D/il_model.md.
+season's probabilities to PREDICTIONS_OWN; marcel_ml_il_sim reads PREDICTIONS (the earlier fit
+with Marcel inputs). See docs/R&D/il_model.md and docs/R&D/ml_without_marcel.md.
 """
 
 from __future__ import annotations
@@ -29,7 +31,8 @@ from bucco.models.ml.core import SHORTENED, log_loss, walk_forward, walk_forward
 
 log = logging.getLogger(__name__)
 
-PREDICTIONS = CACHE_DIR / "derived" / "ml_injuries.parquet"
+PREDICTIONS = CACHE_DIR / "derived" / "ml_injuries.parquet"          # Marcel-input fit (marcel_ml_*)
+PREDICTIONS_OWN = CACHE_DIR / "derived" / "ml_injuries_own.parquet"
 FIRST_PREDICTED = 2012
 FIRST_TRAIN = 2009
 SEASON_DAYS = 186.0                      # a regular season, first to last game
@@ -70,27 +73,26 @@ def draw_availability(probs: np.ndarray, n: int, rng: np.random.Generator) -> np
     return 1.0 - draw_days(probs, n, rng) / SEASON_DAYS
 
 
-def frames(path=DUCKDB_PATH) -> dict[str, tuple[pd.DataFrame, list[str]]]:
+def frames(path=DUCKDB_PATH, marcel: bool = False
+           ) -> dict[str, tuple[pd.DataFrame, list[str]]]:
     """kind ("batter", "pitcher") -> (rows, features): the learned playing-time models' rostered
-    rows with target y = next season's injured-list bin (unknown for the upcoming season),
-    il_days and vol = 1."""
+    rows and inputs (with the saved rate predictions of `bucco fit-ml --targets hitters
+    pitchers`), target y = next season's injured-list bin (unknown for the upcoming season),
+    il_days and vol = 1. `marcel`: with Marcel's inputs too."""
     from bucco.models.ml import hitters, pitchers
-    from bucco.models.player_inputs import (
-        marcel_projections,
-        marcel_rosters,
-        staff_projection_settings,
-    )
 
-    bat, pit = marcel_projections(*staff_projection_settings(), path=path)
-    roster = marcel_rosters("mlb", path)
     with duckdb.connect(str(path), read_only=True) as con:
         il = con.sql("select season, mlbam_id, il_days from marts.player_il_seasons").df()
         last = int(con.execute("select max(season) from marts.player_batting_seasons").fetchall()[0][0])
-    _, b_rows = hitters.frames(bat, roster, path)
-    _, p_rows = pitchers.frames(pit, roster, path)
+    _, b_rows = hitters.frames(path, hitters.marcel_inputs(path) if marcel else None)
+    b_rows = hitters.pa_rows(b_rows, hitters.load_offense_all().rename(
+        columns={"ml_off600": "pred"}), path)
+    _, p_rows = pitchers.frames(path, pitchers.marcel_inputs(path) if marcel else None)
+    p_rows = pitchers.innings_rows(p_rows, pitchers.load_rate_all().rename(
+        columns={"ml_runs9": "pred"}))
     out = {}
-    for kind, rows, feats in (("batter", b_rows, hitters.PA_FEATURES),
-                              ("pitcher", p_rows, [*pitchers.INNINGS_FEATURES, "pipe"])):
+    for kind, rows, feats in (("batter", b_rows, hitters.features("PA", marcel)),
+                              ("pitcher", p_rows, pitchers.features("innings", marcel))):
         rows = rows.drop(columns=["y"]).merge(il, on=["season", "mlbam_id"], how="left")
         done = rows["season"] <= last
         rows["il_days"] = rows["il_days"].fillna(0.0).where(done)
@@ -191,12 +193,14 @@ def hurdle_proba(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: li
     return pd.concat(parts, ignore_index=True)[["season", "mlbam_id", *PROBS, "hurt_log_days"]]
 
 
-def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, method: str = "bins") -> pd.DataFrame:
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, method: str = "bins",
+                 marcel: bool = False) -> pd.DataFrame:
     """Fit both kinds walk-forward for every season from FIRST_PREDICTED to the upcoming one and
-    save season, mlbam_id, kind, p0 .. p5 and il_exp_days to `out` (None: don't save). Holdout
-    scores and calibration tables are in .attrs["scores"] and .attrs["calibration"]."""
+    save season, mlbam_id, kind, p0 .. p5 and il_exp_days to `out` (None: don't save). `marcel`:
+    with Marcel's inputs. Holdout scores and calibration tables are in .attrs["scores"] and
+    .attrs["calibration"]."""
     preds, scores, calib = [], {}, {}
-    for kind, (rows, feats) in frames(path).items():
+    for kind, (rows, feats) in frames(path, marcel).items():
         upcoming = int(rows["season"].max())
         targets = [t for t in range(FIRST_PREDICTED, upcoming + 1) if t not in SHORTENED]
         train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]

@@ -4,8 +4,8 @@
   Opening Day 40-man roster that season as a position player. No projection goes in: only
   history (int__ml_batter_seasons), age and Opening Day status.
 
-  * y1_* .. y4_*: his line one to four seasons before (int__ml_batter_seasons). PA and games
-    are 0 for a season with no line; every other column is then null.
+  * y1_* .. y4_*: his line one to four seasons before (int__ml_batter_seasons). PA, games and
+    MLB PA are 0 for a season with no line; every other column is then null.
   * tot{n}_pa, tot{n}_games, tot{n}_il_days: totals over the last n seasons (n = 2, 3, 4).
   * avg{n}_*: off600 and the rate differences over the last n seasons, each season weighted by
     its PA (seasons with no rate left out). Plain averages: no fixed season weights, no
@@ -21,9 +21,10 @@
   Nothing from the target season is an input (assert_ml_features_use_prior_seasons_only).
 #}
 
-{% set lags = ['pa', 'games', 'milb_share', 'milb_level', 'off600', 'k', 'bbr', 'hrr', 'sbr',
-               'iso', 'babip', 'il_days', 'il_stints', 'on_60_day'] %}
-{% set volumes = ['pa', 'games'] %}
+{% set lags = ['pa', 'games', 'mlb_pa', 'pos600', 'bsr600', 'milb_share', 'milb_level',
+               'off600', 'k', 'bbr', 'hrr', 'sbr', 'iso', 'babip', 'il_days', 'il_stints',
+               'on_60_day'] %}
+{% set volumes = ['pa', 'games', 'mlb_pa'] %}
 {% set rates = ['off600', 'k', 'bbr', 'hrr', 'sbr', 'iso', 'babip'] %}
 
 with hist as (

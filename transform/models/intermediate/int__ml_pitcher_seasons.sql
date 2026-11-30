@@ -61,6 +61,8 @@ combined as (
         coalesce(mlb.{{ c }}, 0) + coalesce(minor.{{ c }}, 0) as {{ c }},
         {% endfor %}
         coalesce(minor.bf, 0) as milb_bf,
+        coalesce(mlb.outs, 0) / 3.0 as mlb_ip,
+        coalesce(mlb.gs, 0) as mlb_gs,
         minor.milb_level,
         mlb.ground_outs / nullif(mlb.ground_outs + mlb.air_outs, 0) as go_raw
     from mlb
@@ -95,6 +97,8 @@ select
     c.outs / 3.0 as ip,
     c.gs,
     c.games,
+    c.mlb_ip,
+    c.mlb_gs,
     c.gs / nullif(c.games, 0) as gs_share,
     case when c.season >= 2006 then c.milb_bf / nullif(c.bf, 0) end as milb_share,
     case when c.season >= 2006 then c.milb_level end as milb_level,

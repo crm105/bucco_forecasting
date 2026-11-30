@@ -1,33 +1,38 @@
-"""Learned hitter plate appearances and offense, on top of Marcel.
+"""Learned hitter offense and plate appearances, from history alone (no Marcel inputs).
 
-Two models, fitted walk-forward and tuned per target season (bucco.models.ml.core):
+Two models, fitted walk-forward and tuned per target season (bucco.models.ml.core), on the dbt
+feature tables (bucco.models.ml.features: marts.ml_batter_features and Statcast):
 
-* PA: next season's MLB plate appearances for every hitter on an Opening Day 40-man roster (0 if
-  none), with our pipeline's PA (Marcel's playing time scaled by Opening Day status) as an input.
-  Scored and tuned on plain (unweighted) RMSE, one row per rostered hitter.
-* offense: next season's park-neutral offense runs per 600 PA for every hitter Marcel projects,
-  fitted on hitters with 100+ PA (weighted by PA), with Marcel's rate and Statcast inputs
-  (`core.with_statcast`: xwOBA, exit velocity, barrel, whiff and chase rates, sprint speed and
-  more, from 2015).
+* offense: next season's park-neutral offense runs per 600 PA, for every hitter with an MLB or
+  minor-league line in the four seasons before or on an Opening Day 40-man roster; fitted on
+  hitters with MIN_RATE_PA+ PA (weighted by PA), from FIRST_RATE_TRAIN.
+* PA: next season's MLB plate appearances for every position player on an Opening Day 40-man
+  roster (0 if none), from FIRST_TRAIN; plain RMSE, one row per hitter. Its inputs add the
+  offense model's out-of-sample prediction for that season (ml_off600, so the offense model is
+  fitted for every PA season first), Opening Day status this season and last, and roster
+  context (`roster_context`: where he stands among his team's hitters and at his main position
+  last season by that prediction plus his positional adjustment, and his share of the team's
+  recent MLB PA).
 
-Inputs, from the three seasons before (`history`): MLB and minor-league lines combined as one
-season (plate appearances, games, offense runs per 600 PA, strikeout, walk, home-run and stolen-
-base rates, ISO and BABIP, each against that season's MLB average), the share of PA in the minors
-and the average minor-league level, injured-list days, stints and 60-day stints; plus age, the
-season, Marcel's offense, defense and WAR per 600 PA, Opening Day status this season and last,
-and roster context (`roster_context`: where he stands among his team's hitters and at his main
-position last season). Unknown values (injured list before 2009, minor leagues before 2006) are left missing.
+History inputs (features.history): four seasons of MLB and minor-league lines combined (PA,
+games, MLB PA, offense runs per 600 PA, strikeout, walk, home-run and stolen-base rates, ISO
+and BABIP against the league, positional and baserunning runs per 600 MLB PA, the share in the
+minors and their level, injured-list days, stints and 60-day stints), totals and plain averages
+over 2 to 4 seasons, last season's second half, and Statcast (three seasons, their average and
+the latest change; from 2016). Unknown values (injured list before 2009, minor leagues before
+2006, Statcast before 2016) are left missing; the trees handle them.
+
+`marcel=True` adds Marcel's offense, defense and WAR per 600 and our pipeline's PA as inputs
+(marcel_off600, marcel_def600, marcel_war600, pipe), for comparison only.
 
 The PA model under-projects hitters new to the majors (under NEW_MLB_PA MLB PA last season) with
-above-average projected bats: the trees cannot isolate so few of them (about 4% of rows). Their
-predictions get a walk-forward linear correction (`correct_new_bats`): PA per run of projected
-offense above average, fitted on earlier seasons' out-of-sample errors. On 2014-2026 it removed
-that group's bias (-23 PA to 0) and lowered PA RMSE from 144.34 to 144.15 (8 of 12 seasons).
+above-average projected bats; their predictions get a walk-forward linear correction
+(`correct_new_bats`), PA per run of projected offense above average.
 
-The models' PA are used as given and their offense replaces Marcel's (`apply`; no lineup
-optimizer), in `marcel_ml_hitter_pa`. `fit_and_save` (`bucco fit-ml --targets hitters`) saves
-every season's predictions from FIRST_PREDICTED to the upcoming one to PREDICTIONS. See
-docs/R&D/ml_playing_time.md and docs/R&D/statcast_rates.md.
+`fit_and_save` (`bucco fit-ml --targets hitters`) saves every season's predictions from
+FIRST_PREDICTED to the upcoming one to PREDICTIONS_OWN. `apply` swaps learned PA and offense
+into Marcel's hitter projections for the marcel_ml_* models, which read PREDICTIONS (the
+Marcel-input fit they were built on). See docs/R&D/ml_without_marcel.md.
 """
 
 from __future__ import annotations
@@ -39,91 +44,68 @@ import numpy as np
 import pandas as pd
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
-from bucco.models.ml.core import (
-    FIRST_MILB_SEASON,
-    LEVEL,
-    OPENING_DAY,
-    SHORTENED,
-    lagged,
-    opening_day,
-    score,
-    statcast_features,
-    walk_forward,
-    with_il,
-    with_statcast,
-)
+from bucco.models.ml import features as fx
+from bucco.models.ml.core import OPENING_DAY, SHORTENED, opening_day, score, walk_forward
 
 log = logging.getLogger(__name__)
 
-PREDICTIONS = CACHE_DIR / "derived" / "ml_hitters.parquet"
+PREDICTIONS = CACHE_DIR / "derived" / "ml_hitters.parquet"          # Marcel-input fit (marcel_ml_*)
+PREDICTIONS_OWN = CACHE_DIR / "derived" / "ml_hitters_own.parquet"
 FIRST_PREDICTED = 2012          # the first season with two earlier roster seasons to tune on
 FIRST_TRAIN = 2009              # the first Opening Day roster season (PA model)
 FIRST_RATE_TRAIN = 2004         # offense model
 MIN_RATE_PA = 100.0
 NEW_MLB_PA = 150.0              # "new to the majors": fewer MLB PA than this last season
-COUNTS = ["pa", "ab", "h", "doubles", "triples", "hr", "bb", "so", "sb", "sf"]
-RATES = ["k", "bbr", "hrr", "sbr", "iso", "babip"]
-LAGS = ["pa", "games", "milb_share", "milb_level", "off600", *RATES, "il_days", "il_stints",
-        "on_60_day"]
-VOLUMES = ("pa", "games")
-CONTEXT = ["ctx_rank_team", "ctx_team_n", "ctx_pipe_share", "ctx_team_pipe", "ctx_rank_pos",
-           "ctx_n_pos", "ctx_pos_pipe", "ctx_gap_pos", "ctx_is_c", "ctx_no_pos"]
-PA_FEATURES = ["age", "season", "marcel_off600", "marcel_def600", "marcel_war600", "pipe",
-               *OPENING_DAY, *CONTEXT] + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
-RATE_FEATURES = ["age", "season", "marcel_off600", *statcast_features("batter")] \
-    + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
-# optional PA inputs (`fit_and_save(extra=...)`), kept out of PA_FEATURES, which the injured-list
-# model shares: the lineup optimizer's PA on the Opening Day roster with no caps, and the
-# injured-list model's predictions
-EXTRA_FEATURES = {"lineup": ["opt_pa", "opt_pa_flat", "opt_gap"],
-                  "il": ["il_exp_days", "il_any", "il_long"]}
-FLAT_ANCHOR = 600.0
+CONTEXT = ["ctx_q", "ctx_rank_team", "ctx_team_n", "ctx_role_share", "ctx_team_role",
+           "ctx_rank_pos", "ctx_n_pos", "ctx_pos_role", "ctx_gap_pos", "ctx_is_c", "ctx_no_pos"]
+MARCEL = ["marcel_off600", "marcel_def600", "marcel_war600", "pipe"]
+RATE_FEATURES = ["age", "season", *fx.history("batter")]
+PA_FEATURES = [*RATE_FEATURES, "ml_off600", *OPENING_DAY, *CONTEXT]
 
 
-def _rates(x: pd.DataFrame) -> pd.DataFrame:
-    pa = x["pa"].replace(0, np.nan)
-    return pd.DataFrame({
-        "k": x["so"] / pa, "bbr": x["bb"] / pa, "hrr": x["hr"] / pa, "sbr": x["sb"] / pa,
-        "iso": (x["doubles"] + 2 * x["triples"] + 3 * x["hr"]) / x["ab"].replace(0, np.nan),
-        "babip": (x["h"] - x["hr"]) / (x["ab"] - x["so"] - x["hr"] + x["sf"]).replace(0, np.nan),
-    }, index=x.index)
+def features(model: str, marcel: bool = False) -> list[str]:
+    """Inputs of "offense" or "PA", with Marcel's (MARCEL; offense: its rate only) if `marcel`."""
+    base = RATE_FEATURES if model == "offense" else PA_FEATURES
+    extra = (["marcel_off600"] if model == "offense" else MARCEL) if marcel else []
+    return base + extra
 
 
-def history(path=DUCKDB_PATH) -> pd.DataFrame:
-    """One row per hitter and season: MLB and minor-league lines combined (see module notes)."""
+def marcel_inputs(path=DUCKDB_PATH) -> pd.DataFrame:
+    """season, mlbam_id and MARCEL: Marcel's rates per 600 PA and his PA (our pipeline's: scaled
+    by Opening Day status), as in marcel_staff_optimized with our Statcast fielding."""
+    from bucco.models.player_inputs import marcel_projections, staff_projection_settings
+
+    b, _ = marcel_projections(*staff_projection_settings(), path=path)
+    pa = b["pa"].where(b["pa"] > 0)
+    return pd.DataFrame({"season": b["season"], "mlbam_id": b["mlbam_id"],
+                         "marcel_off600": b["off_runs"] / pa * 600,
+                         "marcel_def600": b["def_runs"] / pa * 600,
+                         "marcel_war600": b["war"] / pa * 600,
+                         "pipe": b["pa"]}).drop_duplicates(["season", "mlbam_id"])
+
+
+def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None
+           ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(offense rows: everyone in marts.ml_batter_features, target y = MLB offense runs per 600
+    PA, weight vol = MLB PA; PA rows: position players on an Opening Day 40-man roster from
+    FIRST_TRAIN, target y = MLB PA (0 if none), vol = 1, with Opening Day status and mlb_prev,
+    last season's MLB PA). Targets are unknown for the upcoming season. `marcel`
+    (`marcel_inputs`): merged in where Marcel has a projection."""
     with duckdb.connect(str(path), read_only=True) as con:
-        lg = con.sql("select season, team_games from marts.league_seasons").df()
-        mlb = con.sql(f"select season, mlbam_id, games, off_runs_neutral as runs, "
-                      f"{', '.join(COUNTS)} from marts.player_batting_seasons "
-                      "where not is_pitcher").df()
-        minor = con.sql("select s.season, s.mlbam_id, s.level, "
-                        + ", ".join(f"s.{c}" for c in COUNTS)
-                        + ", m.off_runs as runs from staging.stg_mlb__minor_batting s "
-                        "join marts.minor_batting_seasons m using (season, mlbam_id, level)").df()
-        il = con.sql("select season, mlbam_id, il_days, il_stints, on_60_day "
-                     "from marts.player_il_seasons").df()
-    scale = mlb["season"].map(dict(zip(lg["season"], 162.0 / lg["team_games"].clip(lower=1),
-                                       strict=True)))
-    for c in [*COUNTS, "games", "runs"]:
-        mlb[c] = mlb[c] * scale
-    minor["lvl"] = minor["level"].map(LEVEL) * minor["pa"]
-    minor = minor.groupby(["season", "mlbam_id"])[[*COUNTS, "runs", "lvl"]].sum().reset_index()
-    minor["milb_level"] = minor["lvl"] / minor["pa"].replace(0, np.nan)
-    h = mlb.merge(minor.drop(columns="lvl"), on=["season", "mlbam_id"], how="outer",
-                  suffixes=("", "_m"))
-    h[[*COUNTS, "runs", "games"]] = h[[*COUNTS, "runs", "games"]].fillna(0)
-    for c in [*COUNTS, "runs"]:
-        h[c] = h[c] + h[f"{c}_m"].fillna(0)
-    h["milb_share"] = h["pa_m"].fillna(0) / h["pa"].replace(0, np.nan)
-    h.loc[h["season"] < FIRST_MILB_SEASON, ["milb_share", "milb_level"]] = np.nan
-    h["off600"] = h["runs"] / h["pa"].replace(0, np.nan) * 600
-    h[RATES] = _rates(h)
-    league = _rates(mlb).assign(season=mlb["season"], w=mlb["pa"])
-    for c in RATES:                     # against that season's MLB average (PA-weighted)
-        ok = league.dropna(subset=[c])
-        avg = (ok[c] * ok["w"]).groupby(ok["season"]).sum() / ok["w"].groupby(ok["season"]).sum()
-        h[c] = h[c] - h["season"].map(avg)
-    return with_il(h, il)[["season", "mlbam_id", *LAGS]]
+        status = con.sql("select season, mlbam_id, il_group "
+                         "from marts.player_preseason_status").df()
+    f = fx.load("batter", path)
+    if marcel is not None:
+        f = f.merge(marcel, on=["season", "mlbam_id"], how="left")
+    rate = f.copy()
+    rate["y"] = rate["target_off_runs"] / rate["target_pa"].where(rate["target_pa"] > 0) * 600
+    rate["vol"] = rate["target_pa"].fillna(0.0)
+    rows = f[f["on_od_40"] & (f["season"] >= FIRST_TRAIN)].rename(columns={"od_team_id": "team_id"})
+    rows = opening_day(rows, status)
+    rows["mlb_prev"] = rows["y1_mlb_pa"]
+    rows["y"] = rows["target_pa"]
+    rows["vol"] = 1.0
+    return rate, rows.reset_index(drop=True)
 
 
 def _gap_to_best_other(s: pd.Series) -> pd.Series:
@@ -136,123 +118,49 @@ def _gap_to_best_other(s: pd.Series) -> pd.Series:
 
 
 def roster_context(rows: pd.DataFrame, positions: pd.DataFrame) -> pd.DataFrame:
-    """Where each rostered hitter stands on his team (rows: season, team_id, mlbam_id, pipe,
-    marcel_war600; positions: season, mlbam_id, position, games, last season's games as in
-    marts.player_position_games): his rank by Marcel's WAR per 600 among the team's hitters and
-    among those whose main position last season was his, how many share it, the gap to the best
-    of them, and his share of the team's and the position's pipeline PA."""
+    """Where each rostered hitter stands on his team (rows: season, team_id, mlbam_id, ml_off600,
+    y1-y3 pos600 and mlb_pa; positions: marts.player_position_games, last season's games by
+    position). His quality ctx_q is the learned offense per 600 plus his positional adjustment
+    (PA-weighted over the last three MLB seasons; 0 without one); his role is his average MLB PA
+    over the last two seasons. Returns rows with CONTEXT: his rank by quality among the team's
+    hitters and among those whose main position last season was his, how many share it, the gap
+    to the best of them, and his share of the team's and the position's role."""
     main = positions.sort_values("games", ascending=False) \
         .drop_duplicates(["season", "mlbam_id"])[["season", "mlbam_id", "position"]]
     rows = rows.merge(main, on=["season", "mlbam_id"], how="left")
     known = rows["position"].notna()
-    q = rows["marcel_war600"].fillna(-5.0)
+    w = sum(rows[f"y{k}_mlb_pa"].where(rows[f"y{k}_pos600"].notna(), 0.0) for k in (1, 2, 3))
+    pos = sum(rows[f"y{k}_pos600"].fillna(0.0) * rows[f"y{k}_mlb_pa"] for k in (1, 2, 3))
+    rows["ctx_q"] = rows["ml_off600"] + (pos / w.where(w > 0)).fillna(0.0)
+    q = rows["ctx_q"].fillna(-50.0)
+    role = (rows["y1_mlb_pa"] + rows["y2_mlb_pa"]) / 2.0
     team = [rows["season"], rows["team_id"]]
     at = [rows["season"], rows["team_id"], rows["position"].fillna("none")]
     rows["ctx_rank_team"] = q.groupby(team).rank(ascending=False)
     rows["ctx_team_n"] = q.groupby(team).transform("count")
-    rows["ctx_team_pipe"] = rows["pipe"].groupby(team).transform("sum")
-    rows["ctx_pipe_share"] = rows["pipe"] / rows["ctx_team_pipe"]
+    rows["ctx_team_role"] = role.groupby(team).transform("sum")
+    rows["ctx_role_share"] = role / rows["ctx_team_role"].where(rows["ctx_team_role"] > 0)
     rows["ctx_rank_pos"] = q.groupby(at).rank(ascending=False).where(known)
     rows["ctx_n_pos"] = q.groupby(at).transform("count").where(known)
-    rows["ctx_pos_pipe"] = rows["pipe"].groupby(at).transform("sum").where(known)
+    rows["ctx_pos_role"] = role.groupby(at).transform("sum").where(known)
     rows["ctx_gap_pos"] = q.groupby(at, group_keys=False).apply(_gap_to_best_other).where(known)
     rows["ctx_is_c"] = (rows["position"] == "C").astype(float)
     rows["ctx_no_pos"] = (~known).astype(float)
     return rows.drop(columns="position")
 
 
-def frames(batters: pd.DataFrame, roster: pd.DataFrame,
-           path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(offense rows: every Marcel hitter projection, target y = actual offense runs per 600 PA,
-    weight vol = actual PA; PA rows: those on an Opening Day roster, target y = actual PA, 0 if
-    none, weight vol = 1), with inputs; targets unknown for the upcoming season."""
-    from bucco.models.player_inputs import on_rosters
-
-    with duckdb.connect(str(path), read_only=True) as con:
-        status = con.sql("select season, mlbam_id, il_group "
-                         "from marts.player_preseason_status").df()
-        actual = con.sql("select season, mlbam_id, pa as act_pa, off_runs_neutral as act_runs "
-                         "from marts.player_batting_seasons where not is_pitcher").df()
-        positions = con.sql("select season, mlbam_id, position, games "
-                            "from marts.player_position_games").df()
-    b = batters[["season", "mlbam_id", "age", "pa", "off_runs", "def_runs", "war"]].copy()
-    pa = b["pa"].where(b["pa"] > 0)
-    b["marcel_off600"] = b["off_runs"] / pa * 600
-    b["marcel_def600"] = b["def_runs"] / pa * 600
-    b["marcel_war600"] = b["war"] / pa * 600
-    b = lagged(b.drop(columns=["pa", "off_runs", "def_runs", "war"]), history(path), LAGS,
-               VOLUMES)
-    rate = with_statcast(b, "batter", path).merge(actual, on=["season", "mlbam_id"], how="left")
-    rate["y"] = rate["act_runs"] / rate["act_pa"].where(rate["act_pa"] > 0) * 600
-    rate["vol"] = rate["act_pa"]
-    on = on_rosters(batters[["season", "mlbam_id", "pa"]], roster, "batter")
-    rows = on[["season", "mlbam_id", "team_id", "pa"]].rename(columns={"pa": "pipe"}) \
-        .drop_duplicates(["season", "mlbam_id"]).merge(b, on=["season", "mlbam_id"])
-    rows = roster_context(rows, positions)
-    rows = opening_day(rows, status).merge(actual[["season", "mlbam_id", "act_pa"]],
-                                           on=["season", "mlbam_id"], how="left")
-    prev = (actual.groupby(["season", "mlbam_id"], as_index=False)["act_pa"].sum()
-            .assign(season=lambda d: d["season"] + 1).rename(columns={"act_pa": "mlb_prev"}))
-    rows = rows.merge(prev, on=["season", "mlbam_id"], how="left").fillna({"mlb_prev": 0.0})
-    last = int(actual["season"].max())
-    rows["y"] = rows["act_pa"].fillna(0.0).where(rows["season"] <= last)
-    rows["vol"] = 1.0
-    return rate.drop(columns=["act_pa", "act_runs"]), rows.drop(columns="act_pa")
-
-
-def lineup_features(batters: pd.DataFrame, roster: pd.DataFrame, positions: pd.DataFrame,
-                    seasons) -> pd.DataFrame:
-    """season, mlbam_id, opt_pa, opt_pa_flat: each rostered hitter's PA from the lineup optimizer
-    on his team's Opening Day roster (`batters`: Marcel rows, with the learned offense where there
-    is one), with no PA caps. opt_pa anchors each player's fatigue curve at his projected PA;
-    opt_pa_flat anchors everyone at FLAT_ANCHOR, so only talent, positions and the roster around
-    him decide (what the roster needs from him, whatever his past role). Only projections, so no
-    target-season information."""
-    from bucco.models.lineup_optimizer import optimize_league
-    from bucco.models.player_inputs import on_rosters
-
-    b = on_rosters(batters, roster, "batter").rename(columns={"pa": "plate_appearances"})
-    b = b.drop_duplicates(["season", "mlbam_id"])
-    out = []
-    for s in seasons:
-        rows, pos = b[b["season"] == s], positions[positions["season"] == s]
-        if rows.empty:
-            continue
-        cols = {}
-        for name, anchor in (("opt_pa", None), ("opt_pa_flat", FLAT_ANCHOR)):
-            alloc, _ = optimize_league(rows, pos, anchor_pa=anchor)
-            cols[name] = alloc[alloc["mlbam_id"] >= 0].groupby("mlbam_id")["pa"].sum()
-        x = pd.DataFrame(cols).reindex(rows["mlbam_id"].unique()).fillna(0.0)
-        out.append(x.rename_axis("mlbam_id").reset_index().assign(season=int(s)))
-        log.info("%d: lineup PA for %d hitters", s, len(x))
-    return pd.concat(out, ignore_index=True)
-
-
-def il_features() -> pd.DataFrame:
-    """season, mlbam_id, il_exp_days, il_any, il_long (chance of 91+ days): the injured-list
-    model's walk-forward predictions for hitters (bucco.models.ml.injuries; from its first
-    predicted season)."""
-    from bucco.models.ml import injuries
-
-    p = injuries.load_predictions()
-    p = p[p["kind"] == "batter"]
-    return pd.DataFrame({"season": p["season"], "mlbam_id": p["mlbam_id"],
-                         "il_exp_days": p["il_exp_days"], "il_any": 1 - p["p0"],
-                         "il_long": p["p4"] + p["p5"]})
-
-
 def _new_bat(rows: pd.DataFrame) -> np.ndarray:
     """Projected offense runs per 600 above average for hitters new to the majors, else 0."""
     new = (rows["mlb_prev"].fillna(0.0) < NEW_MLB_PA).to_numpy(dtype=float)
-    return new * rows["marcel_off600"].fillna(0.0).clip(lower=0.0).to_numpy()
+    return new * rows["ml_off600"].fillna(0.0).clip(lower=0.0).to_numpy()
 
 
 def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
     """Walk-forward correction of predicted PA (season, mlbam_id, pred) for hitters new to the
     majors with above-average projected bats: for each season, PA per run above average fitted
     by least squares on earlier completed seasons' errors (y - pred), from the second season with
-    predictions on; earlier seasons unchanged. rows: PA rows with y, mlb_prev, marcel_off600."""
-    x = rows[["season", "mlbam_id", "y", "mlb_prev", "marcel_off600"]].merge(
+    predictions on; earlier seasons unchanged. rows: PA rows with y, mlb_prev, ml_off600."""
+    x = rows[["season", "mlbam_id", "y", "mlb_prev", "ml_off600"]].merge(
         pred, on=["season", "mlbam_id"])
     x["z"] = _new_bat(x)
     out = pred.set_index(["season", "mlbam_id"])["pred"].copy()
@@ -270,59 +178,53 @@ def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
     return out.clip(lower=0.0).reset_index()
 
 
-def with_extra(rows: pd.DataFrame, extra, batters: pd.DataFrame, roster: pd.DataFrame,
-               off: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataFrame:
-    """PA rows with the EXTRA_FEATURES groups in `extra` (see `fit_and_save`); off: the learned
-    offense (season, mlbam_id, pred)."""
-    if "lineup" in extra:
-        with duckdb.connect(str(path), read_only=True) as con:
-            positions = con.sql("select season, mlbam_id, position, games "
-                                "from marts.player_position_games").df()
-        b = apply(batters, off.rename(columns={"pred": "ml_off600"}), path=path)
-        lineup = lineup_features(b, roster, positions, sorted(rows["season"].unique()))
-        rows = rows.merge(lineup, on=["season", "mlbam_id"], how="left")
-        rows["opt_gap"] = rows["opt_pa_flat"] - rows["pipe"]
-    if "il" in extra:
-        rows = rows.merge(il_features(), on=["season", "mlbam_id"], how="left")
-    return rows
+def pa_rows(rows: pd.DataFrame, off: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataFrame:
+    """PA rows with the offense model's predictions (off: season, mlbam_id, pred) as ml_off600
+    and roster context."""
+    with duckdb.connect(str(path), read_only=True) as con:
+        positions = con.sql("select season, mlbam_id, position, games "
+                            "from marts.player_position_games").df()
+    rows = rows.merge(off.rename(columns={"pred": "ml_off600"}), on=["season", "mlbam_id"],
+                      how="left")
+    return roster_context(rows, positions)
 
 
-def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, extra: tuple[str, ...] = ()) -> pd.DataFrame:
-    """Fit both models walk-forward for every season from FIRST_PREDICTED to the upcoming one and
-    save season, mlbam_id, ml_pa (rostered hitters) and ml_off600 to `out` (None: don't save).
-    Holdout scores (each against our pipeline's PA or Marcel's rate) are in .attrs["scores"].
-    `extra`: EXTRA_FEATURES groups added to the PA model's inputs ("lineup": `lineup_features`
-    with the learned offense; "il": `il_features`)."""
-    from bucco.models.player_inputs import (
-        marcel_projections,
-        marcel_rosters,
-        staff_projection_settings,
-    )
-
-    batters, _ = marcel_projections(*staff_projection_settings(), path=path)
-    roster = marcel_rosters("mlb", path)
-    rate, rows = frames(batters, roster, path)
-    upcoming = int(batters["season"].max())
-    targets = [t for t in range(FIRST_PREDICTED, upcoming + 1) if t != 2020]
-    rate_train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] >= MIN_RATE_PA)]
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) -> pd.DataFrame:
+    """Fit both models walk-forward (offense for every season from FIRST_TRAIN, PA from
+    FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_off600 and ml_pa
+    (rostered hitters) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
+    .attrs: "scores" (holdout RMSE, the PA model against our pipeline's PA where `marcel`),
+    "rows" and "rate" (the model rows) and "models" (offense, PA: target season -> fitted
+    model)."""
+    rate, rows = frames(path, marcel_inputs(path) if marcel else None)
+    upcoming = int(rate["season"].max())
+    rate_targets = [t for t in range(FIRST_TRAIN, upcoming + 1) if t not in SHORTENED]
+    targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
+    rate_train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] >= MIN_RATE_PA)
+                      & rate["y"].notna()]
     log.info("Fitting hitter offense")
-    off = walk_forward(rate_train, rate, RATE_FEATURES, targets, centered=True)
-    rows = with_extra(rows, extra, batters, roster, off, path)
-    feats = PA_FEATURES + [c for g in extra for c in EXTRA_FEATURES[g]]
-    train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
+    models = {"offense": {}, "PA": {}}
+    off = walk_forward(rate_train, rate, features("offense", marcel), rate_targets,
+                       centered=True, models=models["offense"])
+    rows = pa_rows(rows, off, path)
+    train = rows[rows["y"].notna()]
     log.info("Fitting hitter PA")
-    pred = walk_forward(train, rows, feats, targets, centered=False)
+    pred = walk_forward(train, rows, features("PA", marcel), targets, centered=False,
+                        models=models["PA"])
     pred["pred"] = pred["pred"].clip(lower=0.0)
     pred = correct_new_bats(pred, rows)
-    scores = {"offense": score(off, rate[rate["vol"] >= MIN_RATE_PA], centered=True,
-                               baseline="marcel_off600"),
-              "PA": score(pred, rows, centered=False, baseline="pipe")}
-    preds = off.rename(columns={"pred": "ml_off600"}).merge(
+    scored = rate[(rate["vol"] >= MIN_RATE_PA) & (rate["season"] >= FIRST_PREDICTED)]
+    scores = {"offense": score(off, scored, centered=True,
+                               baseline="marcel_off600" if marcel else None),
+              "PA": score(pred, rows, centered=False, baseline="pipe" if marcel else None)}
+    preds = off[off["season"] >= FIRST_PREDICTED].rename(columns={"pred": "ml_off600"}).merge(
         pred.rename(columns={"pred": "ml_pa"}), on=["season", "mlbam_id"], how="outer")
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         preds.to_parquet(out)
-    preds.attrs["scores"] = scores
+        off.rename(columns={"pred": "ml_off600"}).to_parquet(out.with_name(
+            out.stem + "_offense_all.parquet"))
+    preds.attrs.update(scores=scores, rows=rows, rate=rate, models=models)
     return preds
 
 
@@ -330,6 +232,15 @@ def load_predictions(path=PREDICTIONS) -> pd.DataFrame:
     if not path.exists():
         raise RuntimeError(f"{path} not found. Run `bucco fit-ml --targets hitters` first.")
     return pd.read_parquet(path)
+
+
+def load_offense_all(path=PREDICTIONS_OWN) -> pd.DataFrame:
+    """The offense model's predictions for every season from FIRST_TRAIN (season, mlbam_id,
+    ml_off600), saved by `fit_and_save` for the models that use them as inputs."""
+    p = path.with_name(path.stem + "_offense_all.parquet")
+    if not p.exists():
+        raise RuntimeError(f"{p} not found. Run `bucco fit-ml --targets hitters` first.")
+    return pd.read_parquet(p)
 
 
 def apply(batters: pd.DataFrame, preds: pd.DataFrame,
