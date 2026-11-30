@@ -666,3 +666,61 @@ models:
           - dbt_utils.accepted_range:
               min_value: 0.3
               max_value: 3.0
+
+  - name: ml_batter_features
+    description: >
+      Inputs and targets for the learned hitter models, one row per hitter per target season:
+      everyone who batted (MLB or minors) in one of the four seasons before or is on an Opening
+      Day 40-man roster as a position player. Lags y1_ to y4_, totals tot{n}_ and PA-weighted
+      averages avg{n}_ over the last 2 to 4 seasons, Opening Day status, and targets (MLB PA and
+      park-neutral offense runs; null for the upcoming season). No projection is an input.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: Target season.
+        data_tests: [not_null]
+      - name: mlbam_id
+        description: MLB Advanced Media player id.
+        data_tests: [not_null]
+      - name: target_pa
+        description: MLB PA in the target season (0 if none; null for the upcoming season).
+
+  - name: ml_pitcher_features
+    description: >
+      Inputs and targets for the learned pitcher models, one row per pitcher per target season:
+      everyone who pitched (MLB or minors) in one of the four seasons before or is on an Opening
+      Day 40-man roster as a pitcher. Lags y1_ to y4_, totals and averages over the last 2 to 4
+      seasons, Opening Day status, and targets (MLB innings and park-neutral FIP-based runs).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: Target season.
+        data_tests: [not_null]
+      - name: mlbam_id
+        description: MLB Advanced Media player id.
+        data_tests: [not_null]
+      - name: target_ip
+        description: MLB innings in the target season (0 if none; null for the upcoming season).
+
+  - name: ml_statcast_features
+    description: >
+      Statcast leaderboard inputs for the learned models, one row per player type, target season
+      and player: each measure for the three seasons before (sc1_ to sc3_), their PA-weighted
+      average (scavg_) and the change from two seasons before to last season (scd_). From
+      target season 2016.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [player_type, season, mlbam_id]
+    columns:
+      - name: player_type
+        description: batter, or pitcher (what hitters did against him).
+        data_tests:
+          - accepted_values:
+              values: [batter, pitcher]
+      - name: season
+        description: Target season.
+        data_tests: [not_null]

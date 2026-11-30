@@ -96,3 +96,55 @@ models:
         description: Games at any position other than pitcher (including DH).
       - name: is_two_way
         description: At least 10 games pitched and at least 30 games at other positions.
+
+  - name: int__ml_batter_seasons
+    description: >
+      The learned hitter models' history: one row per hitter per season, MLB (scaled to 162
+      games, park-neutral offense) and minor-league batting combined. Rates are differences from
+      that season's MLB average; milb_share and milb_level are null before 2006, injured-list
+      columns before 2009. See the model file for details.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: '{{ doc("season") }}'
+        data_tests: [not_null]
+      - name: mlbam_id
+        description: MLB Advanced Media player id.
+        data_tests: [not_null]
+      - name: pa
+        description: MLB (scaled to 162 games) plus minor-league plate appearances.
+      - name: milb_share
+        description: Share of the PA in the minor leagues (null before 2006).
+      - name: milb_level
+        description: PA-weighted minor-league level, 1 Triple-A to 4 Single-A (null before 2006).
+      - name: off600
+        description: Offense runs per 600 PA (MLB park-neutral, minors against their league).
+
+  - name: int__ml_pitcher_seasons
+    description: >
+      The learned pitcher models' history: one row per pitcher per season, MLB (scaled to 162
+      games, park-neutral run parts) and minor-league pitching combined; run parts per 700
+      batters faced, ground-out share against the MLB average. See the model file for details.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: '{{ doc("season") }}'
+        data_tests: [not_null]
+      - name: mlbam_id
+        description: MLB Advanced Media player id.
+        data_tests: [not_null]
+      - name: bf
+        description: MLB (scaled to 162 games) plus minor-league batters faced.
+
+  - name: int__ml_half_seasons
+    description: >
+      Second-half (after the All-Star break) MLB inputs for the learned models: one row per
+      season, player and group with a second-half line. Rates against that half's league and
+      the change from the first half. None for 2020.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id, player_group]
