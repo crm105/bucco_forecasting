@@ -50,7 +50,8 @@ DIVISIONS = {
 MODEL_SOURCE = {"steamer_optimized": "steamer", "steamer": "steamer", "depth_chart": "zips",
                 "marcel_park_optimized": "marcel_park_fielding",
                 "marcel_staff_optimized": "marcel_staff", "marcel_ml_pitchers": "marcel_ml",
-                "marcel_ml_hitter_pa": "marcel_ml_pa", "marcel_ml_il_sim": "marcel_ml_il"}
+                "marcel_ml_hitter_pa": "marcel_ml_pa", "marcel_ml_il_sim": "marcel_ml_il",
+                "marcel_ml_il_sim_own": "marcel_ml_il_own"}
 # Marcel source -> (aging, what rates are shrunk toward, park-neutral, fielding from Steamer
 # and ZiPS, pitcher innings, availability from Opening Day 40-man status, weight of minor-league
 # PA, rookies from minor-league history, weight of minor-league batters faced[, pitchers' runs
@@ -65,23 +66,28 @@ MARCEL_SETTINGS = {"marcel_park": (True, "fitted", True, False, "marcel", *_NONE
 MARCEL_SETTINGS["marcel_ml"] = (*MARCEL_SETTINGS["marcel_staff"], True)
 MARCEL_SETTINGS["marcel_ml_pa"] = MARCEL_SETTINGS["marcel_ml"]
 MARCEL_SETTINGS["marcel_ml_il"] = MARCEL_SETTINGS["marcel_ml"]
+MARCEL_SETTINGS["marcel_ml_il_own"] = MARCEL_SETTINGS["marcel_ml"]
+# sources whose learned models were fitted on history alone (PREDICTIONS_OWN)
+OWN_LEARNED = {"marcel_ml_il_own"}
 # sources with learned pitcher innings and rates (ml.pitchers)
-ML_PITCHERS = {"marcel_ml", "marcel_ml_pa", "marcel_ml_il"}
+ML_PITCHERS = {"marcel_ml", "marcel_ml_pa", "marcel_ml_il", "marcel_ml_il_own"}
 # learned hitter PA (ml.hitters), each one's cap in the lineup
-ML_HITTERS = {"marcel_ml_pa", "marcel_ml_il"}
-STAFF_OPTIMIZED = {"marcel_staff", "marcel_ml", "marcel_ml_pa", "marcel_ml_il"}
+ML_HITTERS = {"marcel_ml_pa", "marcel_ml_il", "marcel_ml_il_own"}
+STAFF_OPTIMIZED = {"marcel_staff", "marcel_ml", "marcel_ml_pa", "marcel_ml_il",
+                   "marcel_ml_il_own"}
 # closer and setup WAR weighted (STAFF_SETTINGS)
-LEVERAGE_SOURCES = {"marcel_ml", "marcel_ml_pa", "marcel_ml_il"}
+LEVERAGE_SOURCES = {"marcel_ml", "marcel_ml_pa", "marcel_ml_il", "marcel_ml_il_own"}
 # lineups and staffs averaged over injured-list draws: taken from the model's own run
-SIMULATED = {"marcel_ml_il"}
+SIMULATED = {"marcel_ml_il", "marcel_ml_il_own"}
 # lineup optimizer settings by source, as in the models (default: the absolute curve)
 OPTIMIZER_OPTIONS = {"marcel_staff": lo.RELATIVE, "marcel_ml": lo.RELATIVE,
                      "marcel_ml_pa": lo.RELATIVE,
-                     "marcel_ml_il": {**lo.RELATIVE, "dh_age": lo.DH_AGE_CREDIT}}
+                     "marcel_ml_il": {**lo.RELATIVE, "dh_age": lo.DH_AGE_CREDIT},
+                     "marcel_ml_il_own": {**lo.RELATIVE, "dh_age": lo.DH_AGE_CREDIT}}
 # whose preseason rosters Marcel is put on, by source (default Steamer's); the unsigned list is
 # always Steamer's players with no team, less anyone on those rosters
 MARCEL_ROSTERS = {"marcel_staff": "mlb", "marcel_ml": "mlb", "marcel_ml_pa": "mlb",
-                  "marcel_ml_il": "mlb"}
+                  "marcel_ml_il": "mlb", "marcel_ml_il_own": "mlb"}
 UNSIGNED_SOURCE = "steamer"
 SPOTS = ["Rotation", "Bullpen", *lo.POSITIONS]      # rows of the position comparison
 STRONG_RANK = 10          # a spot ranked this high or better is a strength
@@ -465,7 +471,8 @@ def marcel_rows(source: str, season: int, path=DUCKDB_PATH,
     bat_all = bat_all[bat_all["season"] == season]
     if source in ML_HITTERS:
         from bucco.models.ml import hitters as mlh
-        preds = mlh.load_predictions()
+        preds = mlh.load_predictions(mlh.PREDICTIONS_OWN if source in OWN_LEARNED
+                                     else mlh.PREDICTIONS)
         preds = preds[preds["season"] == season]
         bat_all = mlh.apply(bat_all, preds)
         bat_all["pa_cap"] = bat_all["pa"].where(bat_all["mlbam_id"].isin(set(preds["mlbam_id"])))
@@ -474,7 +481,8 @@ def marcel_rows(source: str, season: int, path=DUCKDB_PATH,
     pit_all = pit_all[pit_all["season"] == season]
     if source in ML_PITCHERS:
         from bucco.models.ml import pitchers as mlp
-        pit_all = mlp.apply(pit_all, mlp.load_predictions())
+        pit_all = mlp.apply(pit_all, mlp.load_predictions(path=mlp.PREDICTIONS_OWN)
+                            if source in OWN_LEARNED else mlp.load_predictions())
     roster = marcel_rosters(MARCEL_ROSTERS.get(source, "steamer"), path)
     roster = roster[roster["season"] == season]
     batters = on_rosters(bat_all, roster, "batter")

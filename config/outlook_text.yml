@@ -198,6 +198,12 @@ source_labels:
     with Statcast inputs; each player's injured-list time drawn from a learned injury model and
     lineups and staffs re-optimized in each of 50 simulated seasons; fielding from Statcast
     fielding run value, Steamer and ZiPS where there is none)
+  marcel_ml_il_own: >-
+    Our own Marcel with learned models fitted on players' history alone, no Marcel projection
+    among their inputs (hitters' PA and offense, pitchers' innings and rates, with Statcast
+    inputs; each player's injured-list time drawn from a learned injury model and lineups and
+    staffs re-optimized in each of 50 simulated seasons; fielding from Statcast fielding run
+    value, Steamer and ZiPS where there is none)
 
 # Sentences that depend on where the projections come from. Each source needs all five:
 # pitching (positions intro), rate and pitchers (leaders note), division (division note),
@@ -288,7 +294,7 @@ source_notes:
       otherwise the average of Steamer's and ZiPS's projected defense. Unsigned hitters are shown at Marcel's
       PA, unsigned pitchers at their own baseline innings, with learned rates.
     list: "the Steamer file"
-  marcel_ml_il:
+  marcel_ml_il: &marcel_ml_il
     <<: *marcel
     pitching: >-
       Playing time is the average over 50 simulated seasons, as in the forecast. In each, every
@@ -313,3 +319,4 @@ source_notes:
       re-optimizing the lineup once, without injury draws: unsigned hitters at Marcel's PA,
       unsigned pitchers at their own baseline innings, with learned rates.
     list: "the Steamer file"
+  marcel_ml_il_own: *marcel_ml_il
