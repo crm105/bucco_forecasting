@@ -426,6 +426,7 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                      ml_positions: bool = False, leverage: tuple[float, float] | None = None,
                      il_model: bool = False, sim_cap: float | None = None,
                      org_depth: bool = False, borrow_unprojected: bool | str = False,
+                     ml_suffix: str = "",
                      dh_age: float = 0.0, roster_fill: float | None = None,
                      path=DUCKDB_PATH) -> PlayerData:
     """Our own Marcel projections on each team's preseason roster.
@@ -464,7 +465,9 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     leaves (bucco.models.reconcile). `borrow_unprojected`: Opening Day 40-man players we cannot
     project (no MLB or minor-league history: signings from Japan, Korea and Cuba) get the mean of
     Steamer's and ZiPS's projections, marked `borrowed`; "calibrated" also scales their playing
-    time and WAR by how earlier seasons' borrowed players did against them (`_calibrate`)."""
+    time and WAR by how earlier seasons' borrowed players did against them (`_calibrate`).
+    `ml_suffix`: read the 40-man learned hitter and pitcher predictions from files with this
+    suffix (an experiment's, saved beside the frontier's)."""
     components = (tuple(marcel.COMPONENT_REG_BF[p] for p in marcel.COMPONENTS)
                   if pitcher_components else None)
     batters, pitchers = marcel_projections(aging, prior, park, fielding, innings,
@@ -488,10 +491,11 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
     pitchers = on_rosters(pitchers, p_roster, "pitcher")
     if ml_pitchers:
         from bucco.models.ml import pitchers as mlp
-        pitchers = mlp.apply(pitchers, mlp.load_predictions(pitcher_roster))
+        pitchers = mlp.apply(pitchers, mlp.load_predictions(pitcher_roster, _suffixed(
+            mlp.PREDICTIONS[pitcher_roster], ml_suffix)))
     if ml_hitters:
         from bucco.models.ml import hitters as mlh
-        batters = mlh.apply(batters, mlh.load_predictions())
+        batters = mlh.apply(batters, mlh.load_predictions(_suffixed(mlh.PREDICTIONS, ml_suffix)))
         batters = batters[batters["season"] >= mlh.FIRST_PREDICTED]
         pitchers = pitchers[pitchers["season"] >= mlh.FIRST_PREDICTED]
     if borrow_unprojected:
@@ -630,6 +634,11 @@ def _with_org_depth(batters, pitchers, all_batters, all_pitchers, roster, ml_hit
                       ignore_index=True),
             pd.concat([pitchers.assign(depth=False), named(dp).assign(depth=True)],
                       ignore_index=True))
+
+
+def _suffixed(path, suffix: str):
+    """`path` with `suffix` before its extension (unchanged without one)."""
+    return path.with_name(f"{path.stem}{suffix}{path.suffix}") if suffix else path
 
 
 def _optimizer_options(relative: bool, dh_age: float, roster_fill: float | None) -> dict | None:

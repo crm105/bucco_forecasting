@@ -171,15 +171,26 @@ INNINGS_FEATURES = ["age", "season", "start_share", "marcel_fip9", "marcel_war18
                     *OPENING_DAY] + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
 
 
+# Inputs that carry projected or past quality, for testing innings without them
+# (docs/R&D/playing_time_quality.md).
+PROJECTED_QUALITY = ["marcel_fip9", "marcel_war180", "ctx_rank_team", "ctx_rot_rank",
+                     "ctx_rp_rank", "ctx_gap5"]
+PAST_PERFORMANCE = [f"y{k}_{c}" for k in (1, 2, 3) for c in ["k700", "bb700", "hr700",
+                                                               "other700", "go"]]
+
+
 def fit_and_save(path=DUCKDB_PATH, out=None, roster_source: str = "mlb",
                  save: bool = True, home_park: bool = False,
-                 innings: bool = True) -> pd.DataFrame:
+                 innings: bool = True, rates: bool = True,
+                 innings_drop: tuple[str, ...] = ()) -> pd.DataFrame:
     """Fit both models walk-forward for every season from FIRST_PREDICTED to the upcoming one
     and save season, mlbam_id, ml_ip (pitchers on `roster_source`'s rosters) and ml_runs9 to
     `out` (default PREDICTIONS[roster_source]; not saved without `save`). Holdout scores (each
     model against Marcel's or the pipeline's value) are in .attrs["scores"]. `home_park`: the
     rate model also gets his preseason team's home-park factors (core.with_home_park).
-    `innings`: False keeps the saved innings predictions (PREDICTIONS[roster_source])."""
+    `innings`: False keeps the saved innings predictions (PREDICTIONS[roster_source]); `rates`:
+    False keeps the saved rate predictions. `innings_drop`: inputs left out of the innings model
+    (e.g. PROJECTED_QUALITY)."""
     if roster_source not in PREDICTIONS:
         raise ValueError(f"roster_source must be one of {sorted(PREDICTIONS)}")
     out = out or PREDICTIONS[roster_source]
@@ -200,12 +211,17 @@ def fit_and_save(path=DUCKDB_PATH, out=None, roster_source: str = "mlb",
         rate = with_home_park(rate, "pitcher", path)
         rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] >= MIN_RATE_IP)]
         feats = feats + HOME_PARK
-    log.info("Fitting pitcher rates")
-    runs9 = walk_forward(rate_train, rate, feats, targets, True)
+    if rates:
+        log.info("Fitting pitcher rates")
+        runs9 = walk_forward(rate_train, rate, feats, targets, True)
+    else:
+        runs9 = load_predictions(roster_source)[["season", "mlbam_id", "ml_runs9"]].dropna() \
+            .rename(columns={"ml_runs9": "pred"})
     if innings:
         inn_train = inn[(inn["season"] >= FIRST_TRAIN["innings"]) & inn["y"].notna()]
         log.info("Fitting pitcher innings")
-        ip = walk_forward(inn_train, inn, INNINGS_FEATURES + ["pipe"], targets, False)
+        feats_ip = [f for f in INNINGS_FEATURES + ["pipe"] if f not in set(innings_drop)]
+        ip = walk_forward(inn_train, inn, feats_ip, targets, False)
     else:
         ip = load_predictions(roster_source)[["season", "mlbam_id", "ml_ip"]].dropna() \
             .rename(columns={"ml_ip": "pred"})

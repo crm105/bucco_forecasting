@@ -45,13 +45,18 @@ from bucco.models.depth_chart import POSITION_ADJ_RUNS, SLOT_PA
 
 POSITIONS = lo.POSITIONS
 SHARES = [f"share_{q}" for q in POSITIONS]
+# Shares under this are dropped and the rest rescaled, so a player is not split onto (or spilled
+# onto) positions the position model only gives a sliver to (0: keep every share).
+MIN_SHARE = 0.0
 IP_PER_START = so.ROTATION_IP / GAMES
 
 
-def position_shares(players: pd.DataFrame, positions: pd.DataFrame) -> pd.DataFrame:
+def position_shares(players: pd.DataFrame, positions: pd.DataFrame,
+                    min_share: float | None = None) -> pd.DataFrame:
     """share_<position> for each row of `players` (lineup_optimizer.player_inputs rows: mlbam_id,
     natives), from `positions` (mlbam_id, position, games: one season's table, as the optimizer
-    reads it). A player with no games there gets equal shares over his `natives`."""
+    reads it). A player with no games there gets equal shares over his `natives`. Shares under
+    `min_share` (default MIN_SHARE) are dropped and the rest rescaled; his largest always stays."""
     g = positions[positions["position"].isin(POSITIONS)].pivot_table(
         index="mlbam_id", columns="position", values="games", aggfunc="sum", fill_value=0.0
     ).reindex(columns=list(POSITIONS), fill_value=0.0)
@@ -62,6 +67,11 @@ def position_shares(players: pd.DataFrame, positions: pd.DataFrame) -> pd.DataFr
         if np.isnan(out[i]).any():
             natives = [q for q in (natives or ()) if q in POSITIONS] or ["DH"]
             out[i] = [1.0 / len(natives) if q in natives else 0.0 for q in POSITIONS]
+    cut = MIN_SHARE if min_share is None else min_share
+    if cut > 0:
+        keep = (out >= cut) | (out == out.max(axis=1, keepdims=True))
+        out = np.where(keep, out, 0.0)
+        out = out / out.sum(axis=1, keepdims=True)
     return pd.DataFrame(out, columns=SHARES, index=players.index)
 
 

@@ -75,6 +75,12 @@ CONTEXT = ["ctx_rank_team", "ctx_team_n", "ctx_pipe_share", "ctx_team_pipe", "ct
            "ctx_n_pos", "ctx_pos_pipe", "ctx_gap_pos", "ctx_is_c", "ctx_no_pos"]
 PA_FEATURES = ["age", "season", "marcel_off600", "marcel_def600", "marcel_war600", "pipe",
                *OPENING_DAY, *CONTEXT] + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
+# Inputs that carry projected or past quality, for testing playing time without them
+# (docs/R&D/playing_time_quality.md): our own projection and roster ranks built on it, and past
+# performance rates.
+PROJECTED_QUALITY = ["marcel_off600", "marcel_def600", "marcel_war600", "ctx_rank_team",
+                     "ctx_rank_pos", "ctx_gap_pos"]
+PAST_PERFORMANCE = [f"y{k}_{c}" for k in (1, 2, 3) for c in ["off600", *RATES]]
 RATE_FEATURES = ["age", "season", "marcel_off600", *statcast_features("batter")] \
     + [f"y{k}_{c}" for k in (1, 2, 3) for c in LAGS]
 
@@ -230,7 +236,8 @@ def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
 
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, roster_source: str = "mlb",
                  offense: bool = True, pa: bool = True,
-                 home_park: bool = False) -> pd.DataFrame:
+                 home_park: bool = False, pa_drop: tuple[str, ...] = (),
+                 new_bats: bool = True) -> pd.DataFrame:
     """Fit both models walk-forward for every season from FIRST_PREDICTED to the upcoming one and
     save season, mlbam_id, ml_pa (rostered hitters) and ml_off600 to `out` (None: don't save).
     Holdout scores (each against our pipeline's PA or Marcel's rate) are in .attrs["scores"].
@@ -238,7 +245,9 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, roster_source: str = "mlb",
     plus each organization's minor-league depth). `offense`: False keeps the saved offense
     predictions (PREDICTIONS), which do not depend on the roster; `pa`: False keeps the saved PA
     predictions. `home_park`: the offense model also gets his preseason team's home-park factors
-    (core.with_home_park)."""
+    (core.with_home_park). `pa_drop`: inputs left out of the PA model (e.g. PROJECTED_QUALITY);
+    `new_bats`: False skips the correction for strong bats new to the majors, which also uses
+    projected quality."""
     from bucco.models.player_inputs import (
         marcel_projections,
         marcel_rosters,
@@ -264,9 +273,11 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS, roster_source: str = "mlb",
     if pa:
         train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
         log.info("Fitting hitter PA")
-        pred = walk_forward(train, rows, PA_FEATURES, targets, centered=False)
+        feats = [f for f in PA_FEATURES if f not in set(pa_drop)]
+        pred = walk_forward(train, rows, feats, targets, centered=False)
         pred["pred"] = pred["pred"].clip(lower=0.0)
-        pred = correct_new_bats(pred, rows)
+        if new_bats:
+            pred = correct_new_bats(pred, rows)
     else:
         pred = load_predictions()[["season", "mlbam_id", "ml_pa"]].dropna() \
             .rename(columns={"ml_pa": "pred"})

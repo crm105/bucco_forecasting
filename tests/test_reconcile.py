@@ -156,3 +156,13 @@ def test_depth_pitchers_fill_after_the_40_man_staff():
     rp_40 = by.get((1, "RP"), 0.0) + by.get((2, "RP"), 0.0)
     assert rp_40 == pytest.approx(180.0 - 30 * rc.IP_PER_START + 100.0 - 5 * rc.IP_PER_START)
     assert by[(3, "RP")] == pytest.approx(130.0 - rp_40)  # the depth reliever gets the rest
+
+
+def test_slivers_of_position_share_can_be_dropped():
+    players = pd.DataFrame({"mlbam_id": [1], "natives": [("CF",)]})
+    positions = pd.DataFrame({"mlbam_id": [1, 1, 1], "position": ["CF", "RF", "1B"],
+                              "games": [90.0, 8.0, 2.0]})
+    s = rc.position_shares(players, positions, min_share=0.05)
+    assert s.loc[0, "share_1B"] == 0.0
+    assert s.loc[0, "share_CF"] == pytest.approx(90 / 98) and s.loc[0, "share_RF"] == pytest.approx(8 / 98)
+    assert rc.position_shares(players, positions).loc[0, "share_1B"] == pytest.approx(0.02)

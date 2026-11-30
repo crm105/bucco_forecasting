@@ -100,3 +100,13 @@ now mostly takes replacement-level PA, since teammates keep their learned PA.
   innings cut at over-full rotations and lost. With the spill rule they beat the staff optimizer
   without injury draws (9.418 against 9.427) and tie it with them.
 - First kept as an option; adopted with the spill rule (above).
+
+## Position slivers (2026-11-29): kept
+
+The position model gives every hitter small shares (0.5-3%) at positions he does not play, and
+the spill gives a full position's cut PA to any position he has a share at, so about 9-10% of all
+PA (550-600 a team, about 120 of them at DH) land at positions with a predicted share under 5%
+(Oneil Cruz at first base, Spencer Horwitz at second). Dropping shares under 5% and rescaling
+(`MIN_SHARE = 0.05`, so the spill only reaches positions above it, then DH): record RMSE 9.395
+to 9.431 (1 of 8 seasons better to 2019, 4 of 6 from 2021; 2021-26 unchanged at 10.022). The
+small shares stand in for the fill-in moves teams do make. `MIN_SHARE` stays 0.
