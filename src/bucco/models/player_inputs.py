@@ -359,7 +359,39 @@ def park_fit_team_means(batters: pd.DataFrame, path=DUCKDB_PATH) -> pd.Series:
 ROSTER_SOURCES = ("steamer", "mlb", "mlb_org")
 
 
+_ROSTER_MOVES: pd.DataFrame | None = None
+
+
+def set_roster_moves(moves: pd.DataFrame | None) -> None:
+    """What-if roster moves applied to every `marcel_rosters` result from now on (None: none):
+    season, player_type, mlbam_id, team_id, one row per move; a missing team_id releases the
+    player. Clears the cached projections and model data so they are rebuilt with them."""
+    global _ROSTER_MOVES
+    _ROSTER_MOVES = None if moves is None or moves.empty else moves.copy()
+    marcel_projections.cache_clear()
+    load_marcel_data.cache_clear()
+
+
+def _with_moves(roster: pd.DataFrame) -> pd.DataFrame:
+    """`roster` with _ROSTER_MOVES: each moved player's rows for that season and type replaced
+    by one on his new team, dated like the season's other rows."""
+    m = _ROSTER_MOVES
+    if m is None:
+        return roster
+    moved = set(zip(m["season"], m["player_type"], m["mlbam_id"], strict=True))
+    keep = roster[[k not in moved for k in zip(roster["season"], roster["player_type"],
+                                               roster["mlbam_id"], strict=True)]]
+    add = m.dropna(subset=["team_id"]).astype({"team_id": int})
+    add = add.assign(as_of_date=add["season"].map(roster.groupby("season")["as_of_date"].min()))
+    return pd.concat([keep, add[list(keep.columns)]], ignore_index=True)
+
+
 def marcel_rosters(roster_source: str = "steamer", path=DUCKDB_PATH) -> pd.DataFrame:
+    """`_marcel_rosters` with any what-if moves (`set_roster_moves`)."""
+    return _with_moves(_marcel_rosters(roster_source, path))
+
+
+def _marcel_rosters(roster_source: str = "steamer", path=DUCKDB_PATH) -> pd.DataFrame:
     """Preseason rosters: season, player_type, mlbam_id, team_id, as_of_date. "steamer": the team
     assignments in Steamer's player files (from 2012, players beyond the 40-man included). "mlb":
     each team's Opening Day 40-man roster from the MLB Stats API (marts.player_preseason_status,

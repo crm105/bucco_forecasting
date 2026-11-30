@@ -256,8 +256,12 @@ def _report(args: argparse.Namespace) -> None:
 
 def _outlook(args: argparse.Namespace) -> None:
     """Write a team outlook page from the saved forecast and the player projections."""
-    data = outlook_data.build_outlook_data(args.team.upper(), args.season, args.model,
-                                           args.as_of)
+    try:
+        data = outlook_data.build_outlook_data(args.team.upper(), args.season, args.model,
+                                               args.as_of, add=args.add or (),
+                                               remove=args.remove or ())
+    except outlook_data.MoveError as e:
+        sys.exit(str(e))
     print(f"Wrote {outlook_render.write_outlook(data)}")
 
 
@@ -386,6 +390,11 @@ def main(argv: list[str] | None = None) -> None:
     out.add_argument("--season", type=int, help="default: the latest season with a forecast")
     out.add_argument("--as-of", metavar="YYYY-MM-DD",
                      help="use the saved forecast with this as-of date (default: latest)")
+    out.add_argument("--add", action="append", metavar="PLAYER",
+                     help="what-if: put this player (name or MLBAM id) on the team's roster and "
+                          "re-run every team's forecast (repeat for several; our own models)")
+    out.add_argument("--remove", action="append", metavar="PLAYER",
+                     help="what-if: take this player off the team's roster (repeat for several)")
     out.set_defaults(func=_outlook)
 
     scen = commands.add_parser("scenario",

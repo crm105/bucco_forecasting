@@ -210,3 +210,38 @@ def test_staff_rows_follow_a_given_allocation():
     assert rows.loc[10, "innings_pitched"] == 125.0 and rows.loc[10, "sp_ip"] == 120.0
     assert rows.loc[11, "role"] == "RP" and rows.loc[11, "war"] == pytest.approx(1.2)
     assert -1 not in rows.index
+
+
+def test_roster_moves_put_a_player_on_his_new_team_and_release_others(monkeypatch):
+    import pandas as pd
+
+    from bucco.models import player_inputs as pi
+
+    roster = pd.DataFrame({"season": [2027] * 3, "player_type": ["batter"] * 3,
+                           "mlbam_id": [1, 2, 3], "team_id": [10, 10, 20],
+                           "as_of_date": pd.to_datetime(["2026-11-26"] * 3)})
+    moves = pd.DataFrame({"season": [2027, 2027], "player_type": ["batter", "batter"],
+                          "mlbam_id": [3, 2], "team_id": [10, None]})
+    monkeypatch.setattr(pi, "_ROSTER_MOVES", moves)
+    out = pi._with_moves(roster).set_index("mlbam_id")
+    assert out.loc[3, "team_id"] == 10 and 2 not in out.index and out.loc[1, "team_id"] == 10
+    assert out.loc[3, "as_of_date"] == pd.Timestamp("2026-11-26")
+    monkeypatch.setattr(pi, "_ROSTER_MOVES", None)
+    assert pi._with_moves(roster).equals(roster)
+
+
+def test_a_what_if_page_says_so_and_gets_its_own_file():
+    from pathlib import Path
+
+    from bucco.report import outlook_render as r
+
+    text = r.load_text()
+    data = {"scenario": {"moves": [{"name": "Brandon Lowe", "move": "add", "back": True}],
+                         "base_wins": 81.8, "base_rank": 10, "slug": "with_lowe"},
+            "season": 2027, "model": "m", "team": "PIT", "as_of": "2026-11-27"}
+    note = r.scenario_html(data, text, "Pirates")
+    assert "Brandon Lowe re-signs with the Pirates" in note and "81.8 wins, 10th" in note
+    assert r.outlook_path(data, Path("x")).name == "m_pit_outlook_2026-11-27_with_lowe.html"
+    assert r.scenario_html({}, text, "Pirates") == ""
+    data["scenario"]["moves"] = [{"name": "Tim Tawa", "move": "add", "back": False, "from": "AZ"}]
+    assert "Tim Tawa joins the Pirates from AZ" in r.scenario_html(data, text, "Pirates")

@@ -125,11 +125,95 @@ def forecast_table(model: str, season: int, as_of: str | None, abbr: pd.Series,
     rows = rows[rows["as_of_date"] == as_of]
     if rows.empty:
         raise RuntimeError(f"no {model} forecast for {season} as of {as_of}")
+    return wins_table(rows, abbr), as_of
+
+
+def wins_table(rows: pd.DataFrame, abbr: pd.Series) -> pd.DataFrame:
+    """Forecast rows (team_id, pred_win_pct, sd_win_pct) as wins, 80% range and rank by team."""
     out = pd.DataFrame({"team": rows["team_id"].map(abbr), "wins": rows["pred_win_pct"] * GAMES,
                         "sd": rows["sd_win_pct"] * GAMES}).set_index("team")
     out["low"], out["high"] = out["wins"] - Z_80 * out["sd"], out["wins"] + Z_80 * out["sd"]
     out["rank"] = out["wins"].rank(ascending=False, method="min").astype(int)
-    return out, as_of
+    return out
+
+
+# ---- what-if roster moves ----------------------------------------------------------------
+SCENARIO_MIN = {"batter": 100.0, "pitcher": 20.0}   # projected PA or innings to join as that type
+
+
+class MoveError(ValueError):
+    pass
+
+
+def roster_moves(source: str, season: int, team_id: int, add=(), remove=(),
+                 path=DUCKDB_PATH) -> pd.DataFrame:
+    """Rows for `player_inputs.set_roster_moves` (season, player_type, mlbam_id, team_id) plus
+    player_name and move ("add" or "remove"): each `add` player (name or MLBAM id; case and
+    accents ignored) onto the team as a batter and/or pitcher (each type he is projected for with
+    at least SCENARIO_MIN, or the one he has), each `remove` player off it (team_id missing).
+    from_team: the team whose roster he was on (None for a free agent)."""
+    from bucco.models.player_inputs import marcel_projections, marcel_rosters
+    from bucco.models.scenario import _fold
+
+    bat, pit = marcel_projections(*MARCEL_SETTINGS[source], path=path)
+    people = pd.concat([bat.loc[bat["season"] == season, ["mlbam_id", "player_name", "pa"]]
+                        .rename(columns={"pa": "amount"}).assign(player_type="batter"),
+                        pit.loc[pit["season"] == season, ["mlbam_id", "player_name", "ip"]]
+                        .rename(columns={"ip": "amount"}).assign(player_type="pitcher")])
+    roster = marcel_rosters(MARCEL_ROSTERS.get(source, "steamer"), path)
+    roster = roster[roster["season"] == season]
+
+    def find(player) -> pd.DataFrame:
+        if isinstance(player, (int, np.integer)) or str(player).isdigit():
+            hit = people[people["mlbam_id"] == int(player)]
+        else:
+            folded = people["player_name"].map(_fold)
+            hit = people[folded == _fold(player)]
+            if hit.empty:
+                hit = people[folded.str.contains(_fold(player), regex=False)]
+        if hit["mlbam_id"].nunique() > 1:
+            names = ", ".join(f"{r.player_name} ({r.mlbam_id})" for r in
+                              hit.drop_duplicates("mlbam_id").head(8).itertuples())
+            raise MoveError(f"{player!r} matches several players: {names}. Use the id.")
+        if hit.empty:
+            raise MoveError(f"no {season} projection matches {player!r}")
+        return hit
+
+    rows = []
+    for player in add:
+        hit = find(player)
+        big = hit[hit["amount"] >= hit["player_type"].map(SCENARIO_MIN)]
+        on = roster[roster["mlbam_id"].isin(set(hit["mlbam_id"]))]
+        from_team = int(on["team_id"].iloc[0]) if len(on) else None
+        for r in (big if len(big) else hit.nlargest(1, "amount")).itertuples():
+            rows.append({"season": season, "player_type": r.player_type, "mlbam_id": r.mlbam_id,
+                         "team_id": team_id, "player_name": r.player_name, "move": "add",
+                         "from_team": from_team})
+    for player in remove:
+        hit = find(player)
+        mine = roster[(roster["team_id"] == team_id)
+                      & roster["mlbam_id"].isin(set(hit["mlbam_id"]))]
+        if mine.empty:
+            raise MoveError(f"{hit['player_name'].iloc[0]} is not on this team's {season} roster")
+        for r in mine.itertuples():
+            rows.append({"season": season, "player_type": r.player_type, "mlbam_id": r.mlbam_id,
+                         "team_id": np.nan, "player_name": hit["player_name"].iloc[0],
+                         "move": "remove", "from_team": team_id})
+    return pd.DataFrame(rows)
+
+
+def scenario_forecast(model: str, season: int, as_of: str, abbr: pd.Series,
+                      path=DUCKDB_PATH) -> pd.DataFrame:
+    """Every team's wins re-forecast in this process with the current roster moves (not saved),
+    as of the saved forecast's date."""
+    from bucco import forecast as fc
+    from bucco.evaluate import backtest
+    from bucco.models import REGISTRY
+
+    team_seasons, features = backtest.load_inputs(path)
+    rows = fc.make_forecast(REGISTRY[model], team_seasons, features, season=season,
+                            as_of=date.fromisoformat(as_of))
+    return wins_table(rows, abbr)
 
 
 def backtest_scores(model: str, path=DUCKDB_PATH) -> dict:
@@ -507,7 +591,52 @@ def simulated_allocations(model: str, season: int) -> dict[str, pd.DataFrame]:
 
 def build_outlook_data(team: str = "PIT", season: int | None = None,
                        model: str = "steamer_optimized", as_of: str | None = None,
-                       path=DUCKDB_PATH, projections_dir: Path = INPUT_DIR) -> dict:
+                       path=DUCKDB_PATH, projections_dir: Path = INPUT_DIR,
+                       add=(), remove=()) -> dict:
+    """Everything the outlook page shows. `add` / `remove`: players (names or MLBAM ids) to put
+    on or take off the team's roster first (Marcel sources only); every team's forecast is then
+    re-run with the move instead of read from the saved one, and the page says so."""
+    if not (add or remove):
+        return _build_outlook_data(team, season, model, as_of, path, projections_dir)
+    from bucco.models.player_inputs import set_roster_moves
+
+    source = MODEL_SOURCE.get(model)
+    if source not in MARCEL_SETTINGS:
+        raise MoveError(f"roster moves need one of our own models, not {model!r}")
+    teams = _query("select team_id, team_abbr from seeds.teams", path=path)
+    if team not in set(teams["team_abbr"]):
+        raise ValueError(f"unknown team {team!r}")
+    team_id = int(teams.loc[teams["team_abbr"] == team, "team_id"].iloc[0])
+    abbr = teams.set_index("team_id")["team_abbr"]
+    if season is None:
+        seasons = _query("select max(season) as s from forecasts.season_forecasts where model = ?",
+                         [model], path)
+        season = int(seasons["s"].iloc[0])
+    base, as_of = forecast_table(model, season, as_of, abbr, path)
+    moves = roster_moves(source, season, team_id, add, remove, path)
+    before = last_team(moves["mlbam_id"], season, abbr, path)
+    set_roster_moves(moves.drop(columns=["player_name", "move", "from_team"]))
+    try:
+        forecast = scenario_forecast(model, season, as_of, abbr, path)
+        data = _build_outlook_data(team, season, model, as_of, path, projections_dir, forecast)
+    finally:
+        set_roster_moves(None)
+    data["scenario"] = {
+        "moves": [{"name": n, "move": g["move"].iloc[0],
+                   "back": before.get(i) == team,
+                   "from": None if pd.isna(g["from_team"].iloc[0])
+                   else abbr.get(int(g["from_team"].iloc[0]))} for (i, n), g in
+                  moves.groupby(["mlbam_id", "player_name"], sort=False)],
+        "base_wins": float(base.loc[team, "wins"]), "base_rank": int(base.loc[team, "rank"]),
+        "slug": "_".join(("with_" if m == "add" else "without_") + str(n).split()[-1].lower()
+                         for (n, m) in moves[["player_name", "move"]].drop_duplicates()
+                         .itertuples(index=False))}
+    return data
+
+
+def _build_outlook_data(team: str, season: int | None, model: str, as_of: str | None,
+                        path=DUCKDB_PATH, projections_dir: Path = INPUT_DIR,
+                        forecast: pd.DataFrame | None = None) -> dict:
     source = MODEL_SOURCE.get(model)
     if source is None:
         raise ValueError(f"outlook needs a player-projection model: {sorted(MODEL_SOURCE)}")
@@ -520,7 +649,8 @@ def build_outlook_data(team: str = "PIT", season: int | None = None,
         seasons = _query("select max(season) as s from forecasts.season_forecasts where model = ?",
                          [model], path)
         season = int(seasons["s"].iloc[0])
-    forecast, as_of = forecast_table(model, season, as_of, abbr, path)
+    if forecast is None:
+        forecast, as_of = forecast_table(model, season, as_of, abbr, path)
 
     sim = simulated_allocations(model, season) if source in SIMULATED else None
     batters, pitchers, fa_bat_pool, fa_pit_pool = projection_rows(

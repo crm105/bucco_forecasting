@@ -15,6 +15,19 @@ title: "{team_name} {season} outlook"
 # {as_of}, {source_label}
 date_line: "{source_label} player projections · forecast as of {as_of}"
 
+# What-if pages (`bucco outlook --add/--remove`). {moves}, {base_wins}, {base_rank}
+scenario_note: >-
+  **What-if:** {moves}. Every team's forecast is re-run with this move, so the numbers here are
+  not the saved forecast's ({base_wins} wins, {base_rank}, without it). A player added from
+  outside a 40-man roster plays at Marcel's projected playing time, as the free agents below
+  do: the learned playing-time model covers only rostered players.
+# {player}, {team_short}
+scenario_add: "{player} signs with the {team_short}"
+scenario_resign: "{player} re-signs with the {team_short}"
+scenario_remove: "{player} leaves the {team_short}"
+# {player}, {team_short}, {from} (the team he leaves)
+scenario_join: "{player} joins the {team_short} from {from}"
+
 # The headline is picked from the team's profile: a side counts as strong if it ranks in the
 # top 10 and weak if it ranks 21st or worse.
 headlines:

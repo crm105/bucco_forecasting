@@ -25,6 +25,11 @@ TEXT_PATH = REPO_ROOT / "config" / "outlook_text.yml"
 ALLOWED: dict[str, set[str]] = {
     "title": {"team_name", "season"},
     "date_line": {"as_of", "source_label"},
+    "scenario_note": {"moves", "base_wins", "base_rank"},
+    "scenario_add": {"player", "team_short"},
+    "scenario_resign": {"player", "team_short"},
+    "scenario_remove": {"player", "team_short"},
+    "scenario_join": {"player", "team_short", "from"},
     "intro": {"team_short", "pitching_rank", "batting_rank", "wins", "win_rank"},
     "hero_range": {"low", "high"},
     "hero_avg": {"avg"},
@@ -61,7 +66,8 @@ REQUIRED = [
     "leaders_heading", "leaders_note", "division_heading", "division_note", "division_behind",
     "division_ahead", "division_schedule", "move_heading", "move_lineup_below", "move_lineup_above", "move_rotation",
     "fa_heading", "fa_intro", "fa_off_position", "fa_pair", "fa_pitching_intro", "fa_caveat",
-    "fa_park_fit",
+    "fa_park_fit", "scenario_note", "scenario_add", "scenario_resign", "scenario_remove",
+    "scenario_join",
     "footer",
 ]
 HEADLINES = ["pitching_led", "batting_led", "both_strong", "both_weak", "balanced"]
@@ -291,6 +297,26 @@ def _list_items(spots, text, labels, kind):
     return rows
 
 
+def scenario_html(data: dict, text: dict, short: str) -> str:
+    """The what-if note under the date line ("" without roster moves)."""
+    sc = data.get("scenario")
+    if not sc:
+        return ""
+    def phrase(m: dict) -> str:
+        if m["move"] == "remove":
+            return fill(text["scenario_remove"], player=m["name"], team_short=short)
+        if m.get("from") and m["from"] != data["team"]:     # off another team's roster
+            return fill(text["scenario_join"], player=m["name"], team_short=short,
+                        **{"from": m["from"]})
+        key = "scenario_resign" if m["back"] else "scenario_add"
+        return fill(text[key], player=m["name"], team_short=short)
+
+    phrases = [phrase(m) for m in sc["moves"]]
+    note = fill(text["scenario_note"], moves=and_join(phrases),
+                base_wins=f"{sc['base_wins']:.1f}", base_rank=ordinal(sc["base_rank"]))
+    return f"<p>{note}</p>"
+
+
 def render_outlook(data: dict, text: dict | None = None) -> str:
     text = text or load_text()
     labels = text["spot_labels"]
@@ -447,7 +473,7 @@ def render_outlook(data: dict, text: dict | None = None) -> str:
 <p class="muted" style="margin:0">{fill(text['kicker'])}</p>
 <h1>{fill(text['title'], team_name=data['team_name'], season=data['season'])}: {escape(head)}</h1>
 <p class="muted">{fill(text['date_line'], as_of=data['as_of'], source_label=source_label)}</p>
-<p>{fill(text['intro'], team_short=short, pitching_rank=ordinal(pit['rank']),
+{scenario_html(data, text, short)}<p>{fill(text['intro'], team_short=short, pitching_rank=ordinal(pit['rank']),
          batting_rank=ordinal(bat['rank']), wins=f"{f['wins']:.1f}", win_rank=ordinal(f['rank']))}</p>
 
 <div class="hero">
@@ -509,7 +535,8 @@ def render_outlook(data: dict, text: dict | None = None) -> str:
 
 def outlook_path(data: dict, root: Path = REPORTS_DIR) -> Path:
     return (root / str(data["season"])
-            / f"{data['model']}_{data['team'].lower()}_outlook_{data['as_of']}.html")
+            / f"{data['model']}_{data['team'].lower()}_outlook_{data['as_of']}"
+              f"{'_' + data['scenario']['slug'] if data.get('scenario') else ''}.html")
 
 
 def write_outlook(data: dict, root: Path = REPORTS_DIR) -> Path:
