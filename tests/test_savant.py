@@ -114,3 +114,13 @@ def test_fielding_checks():
     no_framing = _fielders().assign(outs_2=2000)
     with pytest.raises(ValueError, match="no framing"):
         validate_fielding(no_framing, 2021)
+
+
+def test_a_pitcher_listed_once_per_hand_keeps_one_row_without_the_disputed_pitches():
+    csv = ('"last_name, first_name",player_id,year,pa,k_percent,sl_avg_spin,sl_avg_break_x\n'
+           '"Venditte, Pat",519381,2015,119,19.3,2530,7.2\n'
+           '"Venditte, Pat",519381,2015,119,19.3,2530,-16.1\n')
+    out = parse_custom(csv, 2015, "pitcher", "now")
+    assert len(out) == 1
+    row = out.iloc[0]
+    assert row["pa"] == 119 and row["sl_avg_spin"] == 2530 and pd.isna(row["sl_avg_break_x"])

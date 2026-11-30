@@ -5,7 +5,10 @@ Three CSV requests per season, from 2015 (the first Statcast season):
 * the custom leaderboard for batters and for pitchers (what hitters did against them), every
   player with at least one PA: PA, strikeout and walk rates, xwOBA, average exit velocity and
   launch angle, barrel, hard-hit and sweet-spot rates, whiff rate, swing rates outside and inside
-  the zone, contact rate inside the zone, and sprint speed (batters);
+  the zone, contact rate inside the zone; for batters sprint speed and, from 2023, bat tracking
+  (average swing speed, fast-swing and squared-up rates, attack angle); for pitchers spin rate
+  and induced vertical break of the four-seam and sinker, and spin and horizontal break of the
+  slider;
 * the pitch-arsenal leaderboard: each pitcher's average speed by pitch type (four-seam, sinker,
   cutter, slider), joined to his row.
 
@@ -57,10 +60,14 @@ ARSENAL_URL = "https://baseballsavant.mlb.com/leaderboard/pitch-arsenals"
 STATS = ["pa", "k_percent", "bb_percent", "xwoba", "exit_velocity_avg", "launch_angle_avg",
          "barrel_batted_rate", "hard_hit_percent", "sweet_spot_percent", "whiff_percent",
          "oz_swing_percent", "z_swing_percent", "iz_contact_percent"]
-BATTER_ONLY = ["sprint_speed"]
+BATTER_ONLY = ["sprint_speed", "avg_swing_speed", "fast_swing_rate", "squared_up_swing",
+               "attack_angle"]
+PITCHER_ONLY = ["ff_avg_spin", "ff_avg_break_z_induced", "si_avg_spin", "si_avg_break_z_induced",
+                "sl_avg_spin", "sl_avg_break_x"]
 SPEEDS = {"ff_avg_speed": "ff_speed", "si_avg_speed": "si_speed", "fc_avg_speed": "fc_speed",
           "sl_avg_speed": "sl_speed"}
-COLUMNS = ["season", "mlbam_id", "player_type", *STATS, *BATTER_ONLY, *SPEEDS.values(),
+COLUMNS = ["season", "mlbam_id", "player_type", *STATS, *BATTER_ONLY, *PITCHER_ONLY,
+           *SPEEDS.values(),
            "fetched_at"]
 MIN_ROWS = 400            # players of each type in a season (2020: about 500)
 MIN_PA = 60_000           # plate appearances of each type in a season (2020: about 66,000)
@@ -73,12 +80,20 @@ def parse_custom(text: str, season: int, player_type: str, fetched_at: str) -> p
     df = pd.read_csv(io.StringIO(text))
     out = pd.DataFrame({"season": season, "mlbam_id": df["player_id"].astype("int64"),
                         "player_type": player_type})
-    for c in STATS + BATTER_ONLY:
+    for c in STATS + BATTER_ONLY + PITCHER_ONLY:
         out[c] = pd.to_numeric(df[c], errors="coerce") if c in df else float("nan")
-    if player_type == "pitcher":
-        out[BATTER_ONLY] = float("nan")
+    out[PITCHER_ONLY if player_type == "batter" else BATTER_ONLY] = float("nan")
     out["fetched_at"] = fetched_at
-    return out.drop_duplicates(ignore_index=True)    # Savant sometimes repeats a row exactly
+    out = out.drop_duplicates(ignore_index=True)     # Savant sometimes repeats a row exactly
+    # a pitcher who throws with both hands (Pat Venditte) is listed once per hand, the same
+    # except for his pitches: keep one row, with no pitch value where the two disagree
+    rest = [c for c in out.columns if c not in PITCHER_ONLY]
+    twice = out.duplicated(rest, keep=False)
+    if twice.any():
+        one = out[twice].groupby(rest, dropna=False, as_index=False)[PITCHER_ONLY].agg(
+            lambda v: v.iloc[0] if v.nunique(dropna=False) == 1 else float("nan"))
+        out = pd.concat([out[~twice], one[out.columns]], ignore_index=True)
+    return out
 
 
 def parse_speeds(text: str) -> pd.DataFrame:
@@ -94,7 +109,7 @@ def fetch_players(season: int) -> pd.DataFrame:
     fetched_at = utc_now_iso()
     frames = []
     for player_type in ("batter", "pitcher"):
-        selections = STATS + (BATTER_ONLY if player_type == "batter" else [])
+        selections = STATS + (BATTER_ONLY if player_type == "batter" else PITCHER_ONLY)
         text = get_text(CUSTOM_URL, params={
             "year": season, "type": player_type, "filter": "", "min": 1,
             "selections": ",".join(selections), "chart": "false", "csv": "true"}, pause=2.0)
