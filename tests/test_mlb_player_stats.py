@@ -88,3 +88,29 @@ def test_parse_people_reads_codes_and_tolerates_missing_fields():
     assert rows[0]["bats"] == "S" and rows[0]["primary_position"] == "LF"
     assert rows[0]["birth_date"] == "1995-01-27"
     assert rows[1]["birth_date"] is None and rows[1]["bats"] is None
+
+
+def test_people_are_fetched_for_minor_leaguers_and_roster_players_too(tmp_path, monkeypatch):
+    from bucco.extract import mlb_player_stats as m
+
+    sources = []
+    for k, ids in enumerate(([1], [2], [3], [4], [5, 1])):
+        folder = tmp_path / f"src{k}"
+        folder.mkdir()
+        pd.DataFrame({"mlbam_id": ids}).to_parquet(folder / "season=2025.parquet")
+        sources.append(folder)
+    monkeypatch.setattr(m, "PEOPLE_SOURCES", tuple(sources))
+    monkeypatch.setattr(m, "PEOPLE_PATH", tmp_path / "people.parquet")
+    monkeypatch.setattr(m, "record_run", lambda *a, **k: None)
+    asked = []
+
+    def fake_get(url, params):
+        ids = [int(x) for x in params["personIds"].split(",")]
+        asked.extend(ids)
+        return {"people": [{"id": i, "fullName": f"P{i}", "birthDate": "2000-01-01"}
+                           for i in ids]}
+
+    monkeypatch.setattr(m, "get_json", fake_get)
+    m.extract_people()
+    assert sorted(asked) == [1, 2, 3, 4, 5]
+    assert sorted(pd.read_parquet(tmp_path / "people.parquet")["mlbam_id"]) == [1, 2, 3, 4, 5]

@@ -1,6 +1,6 @@
 {#
-  Player details from the MLB Stats API /people endpoint, typed. One row per player who has a
-  batting or pitching line since 2000.
+  Player details from the MLB Stats API /people endpoint, typed. One row per player who has an
+  MLB or minor-league batting or pitching line, or was on an Opening Day roster.
 #}
 
 select

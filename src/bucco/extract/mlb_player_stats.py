@@ -13,7 +13,8 @@ Only counting stats are kept. Rates (AVG, ERA, ...) are recomputed downstream fr
 that combining a traded player's teams, or several seasons, is a plain sum.
 
 Player details (birth date for age, bats/throws, primary position) come from /people, fetched
-only for ids not yet saved.
+only for ids not yet saved: everyone with an MLB or minor-league line, or on an Opening Day
+roster (so a prospect with no MLB game still has an age).
 
 Saved files (rebuildable, so they live in the gitignored cache):
     data/cache/mlb_api/batting/season=<year>.parquet
@@ -44,6 +45,9 @@ STATS_LIMIT = 5000          # rows per request; a season has ~800 batters and ~9
 BATTING_DIR = CACHE_DIR / "mlb_api" / "batting"
 PITCHING_DIR = CACHE_DIR / "mlb_api" / "pitching"
 PEOPLE_PATH = CACHE_DIR / "mlb_api" / "people.parquet"
+# every saved file whose players need details: MLB and minor-league lines, preseason rosters
+PEOPLE_SOURCES = (BATTING_DIR, PITCHING_DIR, CACHE_DIR / "mlb_api" / "minor_batting",
+                  CACHE_DIR / "mlb_api" / "minor_pitching", CACHE_DIR / "mlb_api" / "rosters")
 PEOPLE_BATCH = 150          # ids per /people request
 FULL_SEASON_PA = 150_000    # a full season has ~183,000 PA; 2020 (60 games) has ~68,000
 MIN_SEASON_PA = 60_000
@@ -154,10 +158,10 @@ def parse_people(payload: dict, fetched_at: str) -> list[dict]:
 
 
 def extract_people(refresh: bool = False) -> None:
-    """Details for every player in the saved batting and pitching files. Only ids not yet
-    saved are fetched, unless `refresh`."""
+    """Details for every player in the saved MLB and minor-league lines and preseason rosters
+    (PEOPLE_SOURCES). Only ids not yet saved are fetched, unless `refresh`."""
     ids: set[int] = set()
-    for folder in (BATTING_DIR, PITCHING_DIR):
+    for folder in PEOPLE_SOURCES:
         for path in folder.glob("season=*.parquet"):
             ids |= set(pd.read_parquet(path, columns=["mlbam_id"])["mlbam_id"].astype(int))
     saved = pd.read_parquet(PEOPLE_PATH) if PEOPLE_PATH.exists() and not refresh else None

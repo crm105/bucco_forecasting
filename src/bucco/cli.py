@@ -95,6 +95,8 @@ def _extract(args: argparse.Namespace) -> None:
     if args.target in ("mlb-minor-pitching", "all"):
         mlb_minor_stats.extract_minor_pitching(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
+    if args.target in ("mlb-rosters", "mlb-minor-batting", "mlb-minor-pitching", "all"):
+        mlb_player_stats.extract_people()      # details (birth date) of any new player
     if args.target in ("mlb-il-transactions", "all"):
         mlb_transactions.extract_il_transactions(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
