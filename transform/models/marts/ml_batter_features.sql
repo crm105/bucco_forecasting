@@ -21,11 +21,11 @@
   Nothing from the target season is an input (assert_ml_features_use_prior_seasons_only).
 #}
 
-{% set lags = ['pa', 'games', 'mlb_pa', 'pos600', 'bsr600', 'milb_share', 'milb_level',
+{% set lags = ['pa', 'games', 'mlb_pa', 'pos600', 'bsr600', 'milb_share', 'milb_level', 'off600_mle',
                'off600', 'k', 'bbr', 'hrr', 'sbr', 'iso', 'babip', 'il_days', 'il_stints',
                'on_60_day'] %}
 {% set volumes = ['pa', 'games', 'mlb_pa'] %}
-{% set rates = ['off600', 'k', 'bbr', 'hrr', 'sbr', 'iso', 'babip'] %}
+{% set rates = ['off600', 'off600_mle', 'k', 'bbr', 'hrr', 'sbr', 'iso', 'babip'] %}
 
 with hist as (
 

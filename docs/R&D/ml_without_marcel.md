@@ -158,3 +158,42 @@ Imputation stays off. The frontier is named rather than taken from the top of th
 which a hundredth of a win can reorder. Not yet supported by `bucco outlook`: its free-agent
 section needs playing time for unsigned players, which the learned playing-time models do not
 predict (they cover rostered players).
+
+## Openers and minor-league translation (2026-12-01)
+
+**Openers.** Start share (the staff optimizer's ability to start, cutoff 0.1) counted every MLB
+start in full, so openers looked like swingmen. MLB starts now count at most starter innings / 3
+(`bucco extract mlb-role-splits`, starter and reliever lines from the MLB Stats API). Mason
+Montgomery (five 2026 starts, five innings) goes 0.108 -> 0.069 and projects in relief only.
+
+**Minor-league offense translated (`off600_mle`).** The offense model read minor-league offense
+at face value (against minor-league average), so a good Triple-A season looked like an
+above-average MLB one: Akil Baddoo projected 97 wRC+, Henry Davis 90. `int__milb_batting_drops`
+chains each level's drop to MLB from players at adjacent levels in the same season (only that
+season and earlier): Triple-A -27, Double-A -45, High-A -64, Single-A -83 runs per 600 PA.
+`off600_mle` (MLB plus translated minors) is added next to the raw `off600` as lags, averages
+and shrunk rates.
+
+Hitters, player-level holdout, 2016-26 (rate RMSE centered by season, PA-weighted; by prior MLB
+PA raw):
+
+| | PA RMSE | WAR-weighted | Offense RMSE | 1-300 prior MLB PA | 301-1000 |
+| --- | --- | --- | --- | --- | --- |
+| production | 144.5 | 0.489 | 16.23 | 18.12 | 16.33 |
+| shrunk (previous frontier) | 146.1 | 0.497 | 16.23 | 18.00 | 16.29 |
+| **+ translated (adopted)** | **146.0** | **0.497** | **16.18** | **17.75** | **16.25** |
+| translated only (raw `off600` dropped) | 146.2 | 0.498 | 16.17 | 17.84 | 16.20 |
+
+Dropping the raw offense entirely is level overall but worse for the least experienced, with
+more upward bias (+0.5 to +0.8 runs in every experience bucket, against +0.4 to +0.7), so both
+stay in. Calibration holds at the bottom: young hitters (<= 1000 MLB PA in three seasons) whose
+translated shrunk record is about -30 runs/600 and who got 100+ PA hit -7.6 the next season,
+projected -6.9, so heavy regression toward average is what such players do (among those who
+keep playing).
+
+2027: Baddoo 97 -> 90 wRC+ (126 -> 145 PA), Davis 90 -> 86. `ml_il_sim` 2012-26 wins MAE / RMSE
+7.43 / 9.34 -> 7.42 / 9.34 (openers) -> 7.41 / 9.33 (translation). Pirates 80.0 wins (17th),
+pitching 7th, lineup 28th.
+
+Not done: the same translation for minor-league pitching (fringe pitchers are over-projected
+by about 0.4 WAR per 180 innings).

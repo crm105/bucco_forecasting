@@ -23,9 +23,10 @@ LAG_YEARS = (1, 2, 3, 4)
 AGG_YEARS = (2, 3, 4)
 
 BAT_LAGS = ["pa", "games", "mlb_pa", "pos600", "bsr600", "milb_share", "milb_level", "off600",
+            "off600_mle",
             "k", "bbr", "hrr", "sbr", "iso", "babip", "il_days", "il_stints", "on_60_day"]
 BAT_TOTALS = ["pa", "games", "il_days"]
-BAT_AVERAGES = ["off600", "k", "bbr", "hrr", "sbr", "iso", "babip"]
+BAT_AVERAGES = ["off600", "off600_mle", "k", "bbr", "hrr", "sbr", "iso", "babip"]
 BAT_HALF = ["vol", "share", "off600", "k", "bbr", "hrr", "sbr", "iso", "babip", "d_off600"]
 
 PIT_LAGS = ["bf", "ip", "gs", "games", "mlb_ip", "mlb_gs", "gs_share", "milb_share",
@@ -47,7 +48,7 @@ SC_ONLY = {"batter": ["sprint_speed", "avg_swing_speed", "fast_swing_rate", "squ
 SC_SHRINK = (150, 600)                  # league-average PA mixed into scs{R}_
 SHRINK_WEIGHTS = ("e", "r")             # equal, 5/4/3 (macro shrink_weights)
 SHRINK_VOLUMES = (200, 600, 1200)       # league-average PA or BF mixed in (shrink_volumes)
-BAT_SHRUNK = ["off600", "k", "bbr", "hrr", "sbr", "iso", "babip"]
+BAT_SHRUNK = ["off600", "off600_mle", "k", "bbr", "hrr", "sbr", "iso", "babip"]
 PIT_SHRUNK = ["k700", "bb700", "hr700", "other700", "fip700", "go"]
 BAT_BASELINES = ["pa", "mlb_pa"]
 PIT_BASELINES = ["ip", "mlb_ip", "gs", "mlb_gs"]

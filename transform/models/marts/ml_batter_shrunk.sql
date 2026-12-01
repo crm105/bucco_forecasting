@@ -11,7 +11,7 @@
   Fixed functions of each player's own history: no projection is an input.
 #}
 
-{% set rates = ['off600', 'k', 'bbr', 'hrr', 'sbr', 'iso', 'babip'] %}
+{% set rates = ['off600', 'off600_mle', 'k', 'bbr', 'hrr', 'sbr', 'iso', 'babip'] %}
 
 select
     season,

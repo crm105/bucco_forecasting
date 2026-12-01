@@ -121,6 +121,10 @@ models:
         description: PA-weighted minor-league level, 1 Triple-A to 4 Single-A (null before 2006).
       - name: off600
         description: Offense runs per 600 PA (MLB park-neutral, minors against their league).
+      - name: off600_mle
+        description: >
+          Offense runs per 600 PA with the minor-league PA translated to MLB equivalents
+          (int__milb_batting_drops); null when a minor-league level has no drop for the season.
 
   - name: int__ml_pitcher_seasons
     description: >
@@ -139,6 +143,30 @@ models:
         data_tests: [not_null]
       - name: bf
         description: MLB (scaled to 162 games) plus minor-league batters faced.
+      - name: start_eq
+        description: >
+          Start equivalents: MLB starts (scaled to 162 games) counted at most starter innings / 3,
+          so an opener's one-inning start is a third of a start; minor-league starts in full.
+      - name: start_eq_share
+        description: Start equivalents per game.
+
+  - name: int__milb_batting_drops
+    description: >
+      How much worse a minor-league batting line plays in the majors: one row per season and
+      level (A, A+, AA, AAA), chained from players who batted at adjacent levels in the same
+      season, using only that season and earlier. See the model file for details.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, level]
+    columns:
+      - name: level
+        data_tests:
+          - accepted_values:
+              values: ['A', 'A+', 'AA', 'AAA']
+      - name: drop
+        description: Offense runs per PA from that level to MLB (negative); null with too few pairs.
+      - name: drop600
+        description: drop per 600 PA.
 
   - name: int__ml_half_seasons
     description: >

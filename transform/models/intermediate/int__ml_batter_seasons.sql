@@ -12,6 +12,10 @@
   MLB average (each player's rate weighted by his PA). Injured-list days, stints and 60-day
   stints are 0 for a season with none from 2009 and null before (unknown).
 
+  off600_mle: the same line with each minor-league level translated to a major-league equivalent
+  (its drop to MLB, int__milb_batting_drops, fitted on that season and earlier); equal to off600
+  for a season with no minor-league PA, null where a level's drop is unknown.
+
   MLB only: mlb_pa (scaled like pa), pos600 (FanGraphs positional adjustment per 600 PA, by
   where he played) and bsr600 (stolen-base runs per 600 PA); null without an MLB line.
 #}
@@ -53,10 +57,12 @@ minor_levels as (
         s.{{ c }},
         {% endfor %}
         m.off_runs as runs,
+        m.off_runs + d.drop * s.pa as runs_mle,
         case s.level when 'AAA' then 1 when 'AA' then 2 when 'A+' then 3 when 'A' then 4 end
             * s.pa as lvl
     from {{ ref('stg_mlb__minor_batting') }} as s
     join {{ ref('minor_batting_seasons') }} as m using (season, mlbam_id, level)
+    left join {{ ref('int__milb_batting_drops') }} as d using (season, level)
 
 ),
 
@@ -69,6 +75,7 @@ minor as (
         sum({{ c }}) as {{ c }},
         {% endfor %}
         sum(runs) as runs,
+        case when count(runs_mle) = count(*) then sum(runs_mle) end as runs_mle,
         sum(lvl) / nullif(sum(pa), 0) as milb_level
     from minor_levels
     group by season, mlbam_id
@@ -85,6 +92,8 @@ combined as (
         coalesce(mlb.{{ c }}, 0) + coalesce(minor.{{ c }}, 0) as {{ c }},
         {% endfor %}
         coalesce(mlb.runs, 0) + coalesce(minor.runs, 0) as runs,
+        case when minor.pa > 0 and minor.runs_mle is null then null
+             else coalesce(mlb.runs, 0) + coalesce(minor.runs_mle, 0) end as runs_mle,
         coalesce(minor.pa, 0) as milb_pa,
         coalesce(mlb.pa, 0) as mlb_pa,
         mlb.pos600,
@@ -139,6 +148,7 @@ select
          then rated.milb_pa / nullif(rated.pa, 0) end as milb_share,
     case when rated.season >= {{ first_milb }} then rated.milb_level end as milb_level,
     rated.runs / nullif(rated.pa, 0) * 600 as off600,
+    rated.runs_mle / nullif(rated.pa, 0) * 600 as off600_mle,
     {% for r in ['k', 'bbr', 'hrr', 'sbr', 'iso', 'babip'] %}
     rated.{{ r }} - league_rates.lg_{{ r }} as {{ r }},
     {% endfor %}
