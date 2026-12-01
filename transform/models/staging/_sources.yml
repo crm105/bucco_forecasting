@@ -321,6 +321,22 @@ sources:
           - name: mlbam_id
             description: MLB Advanced Media player id (Savant's id).
 
+  - name: bref
+    description: >
+      Baseball-Reference's WAR batting table (one download), from 2003. Saved by
+      `bucco extract bref`, which checks each season's counts.
+    tables:
+      - name: war_batting
+        description: >
+          One row per player, season and team stint (the current season may be one row per
+          player), pitchers included: PA, games, innings in the field, Defensive Runs Saved in
+          total and by part, and the positional adjustment, in runs.
+        meta:
+          external_location: "read_parquet('{{ env_var('BUCCO_DATA_DIR', '../data') }}/cache/bref/war_batting.parquet')"
+        columns:
+          - name: mlbam_id
+            description: MLB Advanced Media player id (Baseball-Reference's mlb_ID).
+
   - name: manual_projections
     description: >
       Preseason win projections and betting win totals collected by hand. Cannot be
