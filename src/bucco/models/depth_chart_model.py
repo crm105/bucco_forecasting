@@ -94,6 +94,10 @@ class PlayerData:
     leverage: with "optimized" pitchers, (closer, setup) weights on the relief WAR of each
     team's best relievers in team WAR (staff_optimizer.leverage_war); players' own WAR, in
     player_allocations, stays leverage-free.
+    rates: projected rates of players on no preseason roster, never given playing time (they do
+    not enter the forecast; the evaluation scores them): "batting" and "pitching" -> season,
+    mlbam_id, rate (WAR per PA or inning), runs_rate (offense runs per PA, or runs above average
+    per inning).
     """
 
     def __init__(self, batters: pd.DataFrame, pitchers: pd.DataFrame,
@@ -107,7 +111,8 @@ class PlayerData:
                  injury_samples: dict | None = None,
                  leverage: tuple[float, float] | None = None,
                  injury_probs: pd.DataFrame | None = None,
-                 sim_cap: float | None = None) -> None:
+                 sim_cap: float | None = None,
+                 rates: dict[str, pd.DataFrame] | None = None) -> None:
         if playing_time not in PLAYING_TIME:
             raise ValueError(f"playing_time must be one of {PLAYING_TIME}, not {playing_time!r}")
         self.source = source
@@ -123,6 +128,7 @@ class PlayerData:
         self.leverage = leverage
         self.injury_probs = injury_probs
         self.sim_cap = sim_cap
+        self.rates = rates or {}
         self.sim_sd: dict[int, pd.Series] = {}     # team WAR sd over injury draws, by season
         # mean playing time by position (batting) and pool (pitching) over the injury draws
         self.sim_allocations: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}

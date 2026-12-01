@@ -11,7 +11,9 @@
 3. Rate against playing time: team WAR recomputed with **perfect playing time** (projected rates
    times what each player actually got, for the team he got it with) and with **perfect rates**
    (actual rates times projected playing time). Their errors split the team-WAR error between the
-   two; "perfect both" is what is left: players the model never projected.
+   two; "perfect both" is what is left: players the model never projected. Players a model rates
+   but puts on no roster (PlayerData.rates: no playing time) count as projected in the "perfect
+   playing time" and "perfect both" rows.
 
 Actual values are our own park-neutral approximations (marts.player_team_seasons): FIP-based
 pitching, offense plus positional adjustment for hitters, no measured fielding. A model projecting
@@ -44,9 +46,10 @@ def load_actual(path=DUCKDB_PATH) -> pd.DataFrame:
 
 
 def collect(model, features: pd.DataFrame, seasons) -> dict[str, pd.DataFrame]:
-    """Per part, every projected player-season: team_id, mlbam_id, pt (allocated), war
-    (allocated), rate (projected WAR per unit of playing time), runs_rate (offense runs per PA
-    or runs per inning, where the source has them)."""
+    """Per part, every projected player-season: mlbam_id, pt (allocated), war (allocated), rate
+    (projected WAR per unit of playing time), runs_rate (offense runs per PA or runs per inning,
+    where the source has them), rostered (false: a player on no preseason roster with a
+    projected rate and no playing time, PlayerData.rates)."""
     out = {"batting": [], "pitching": []}
     data = model.data
     for season in seasons:
@@ -70,6 +73,14 @@ def collect(model, features: pd.DataFrame, seasons) -> dict[str, pd.DataFrame]:
             per = a.groupby("mlbam_id", as_index=False)[["pt", "war"]].sum()
             p = p.merge(per, on="mlbam_id", how="left").fillna({"pt": 0.0, "war": 0.0})
             p["rate"] = (p["war"] / p["pt"].where(p["pt"] > 0)).fillna(p["own_rate"]).fillna(0.0)
+            p["rostered"] = True
+            # players on no roster: a projected rate, no playing time (PlayerData.rates)
+            extra = data.rates.get(part)
+            if extra is not None:
+                extra = extra[(extra["season"] == season)
+                              & ~extra["mlbam_id"].isin(set(p["mlbam_id"]))]
+                p = pd.concat([p, extra[["mlbam_id", "rate", "runs_rate"]].assign(
+                    pt=0.0, war=0.0, rostered=False)], ignore_index=True)
             out[part].append(p.assign(season=int(season)))
             out[f"{part}_team"] = out.get(f"{part}_team", []) + [a.assign(season=int(season))]
     return {k: pd.concat(v, ignore_index=True) for k, v in out.items()}
@@ -106,8 +117,9 @@ def player_table(proj: dict, actual: pd.DataFrame,
                  pop: dict[str, pd.DataFrame] | None = None) -> pd.DataFrame:
     """Layer 1: one row per part (hitters, pitchers). Playing time and production are scored on
     `pop` (see `population`; 0 for a player the model did not project) in the model's seasons;
-    without it, on the players the model projected. Rates are scored on players the model
-    projected who played enough to have one."""
+    without it, on the players the model projected. Rates are scored on rostered players the
+    model projected who played enough to have one; players it rated but put on no roster (no
+    playing time: call-ups, non-roster invitees) get a column of their own."""
     rows = {}
     for part, (vol, per, min_pt) in PARTS.items():
         act = (actual[actual["part"] == part].groupby(["season", "mlbam_id"], as_index=False)
@@ -123,11 +135,24 @@ def player_table(proj: dict, actual: pd.DataFrame,
         x = x.merge(act, on=["season", "mlbam_id"], how="left")
         x = x[~x["season"].isin(metrics.SHORTENED_SEASONS)]
         x[["playing_time", "war_a", "runs_a"]] = x[["playing_time", "war_a", "runs_a"]].fillna(0.0)
-        r = x[(x["playing_time"] >= min_pt) & x["rate"].notna()]
+        rostered = x["rostered"].fillna(True).astype(bool) if "rostered" in x \
+            else pd.Series(True, index=x.index)
+        played = (x["playing_time"] >= min_pt) & x["rate"].notna()
+        r = x[played & rostered]
         w = r["playing_time"]
         e_rate = _centered(r["rate"] * per, r["season"], w) - _centered(
             r["war_a"] / w * per, r["season"], w)
         row = {"players": len(x), f"rate (WAR per {per:.0f})": _wrmse(e_rate, w)}
+        o = x[played & ~rostered]
+        if len(o):
+            # off the rosters: centered on the rostered players' season means, so a level gap
+            # between call-ups and regulars counts
+            both = x[played]
+            wb = both["playing_time"]
+            e_all = _centered(both["rate"] * per, both["season"], wb) - _centered(
+                both["war_a"] / wb * per, both["season"], wb)
+            row[f"rate off rosters (WAR per {per:.0f})"] = _wrmse(e_all[~rostered[played]],
+                                                                  o["playing_time"])
         if r["runs_rate"].notna().any():
             rr = r[r["runs_rate"].notna()]
             ww = rr["playing_time"]
@@ -141,7 +166,7 @@ def player_table(proj: dict, actual: pd.DataFrame,
         row[f"playing time bias ({vol.upper()})"] = float(e_pt.mean())
         # the same miss in WAR: each PA or inning at the player's projected WAR rate (value over
         # the replacement-level player who absorbs the difference); 0 for one not projected
-        e_val = e_pt * x["rate"].fillna(0.0)
+        e_val = e_pt * x["rate"].where(rostered).fillna(0.0)
         row["playing time (WAR)"] = float(np.sqrt((e_val ** 2).mean()))
         e_war = x["war"] - x["war_a"]
         e_war = e_war - e_war.groupby(x["season"]).transform("mean")

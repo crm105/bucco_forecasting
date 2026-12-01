@@ -45,3 +45,18 @@ def test_pitcher_role_starts_and_war_follow_his_three_season_history():
     rep = 0.08 + 0.04 * 0.9
     assert out.loc[1, "war"] == pytest.approx((36.0 + rep * 180.0) / 10.0)
     assert out.loc[2, "fip"] == pytest.approx(4.0 + 0.9)
+
+
+def test_a_players_rate_does_not_depend_on_the_playing_time_it_is_computed_at():
+    league = _league()
+    ids = pd.DataFrame({"season": [2016], "mlbam_id": [1], "player_name": ["A"], "age": [27],
+                        "y1_bsr600": [6.0], "y1_mlb_pa": [500.0], "y2_bsr600": [np.nan],
+                        "y2_mlb_pa": [0.0], "y3_bsr600": [0.0], "y3_mlb_pa": [100.0]})
+    pos = pd.DataFrame({"season": [2016], "mlbam_id": [1], "pos_rate": [-0.01],
+                        "has_position": [True]})
+    rates = []
+    for pa in (100.0, mp.NOMINAL["batting"]):
+        b = mp.batter_frame(pd.DataFrame({"season": [2016], "mlbam_id": [1], "ml_pa": [pa],
+                                          "ml_off600": [12.0]}), ids, pos, league)
+        rates.append(float(b["war"].iloc[0] / b["pa"].iloc[0]))
+    assert rates[0] == pytest.approx(rates[1])

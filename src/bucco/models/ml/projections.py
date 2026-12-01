@@ -17,6 +17,12 @@ Every player on an Opening Day 40-man roster from FIRST_SEASON gets:
 No Marcel projection is involved. `ml_il_sim` runs them through the same lineup and staff
 optimizers and learned injured-list draws as marcel_ml_il_sim (bucco.models.ml.injuries'
 own-input fit).
+
+Players on no preseason roster get the same rates (the learned rate models cover everyone with a
+history) and no playing time: they stay out of the forecast and are scored by `bucco evaluate`
+(`off_roster_rates`, PlayerData.rates). Rostered players with no MLB or minor-league line in the
+four seasons before (mostly arrivals from Japan, Korea and Cuba) can take the mean of Steamer's
+and ZiPS's projections instead (`impute`; player_inputs.external_fill).
 """
 
 from __future__ import annotations
@@ -137,10 +143,93 @@ def pitcher_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH) -> 
     return out
 
 
-def load_ml_data(injury_sims: int, path=DUCKDB_PATH):
+NOMINAL = {"batting": 600.0, "pitching": 180.0}     # playing time a rate is computed at
+
+
+def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH) -> dict[str, pd.DataFrame]:
+    """PlayerData.rates: every player with a learned rate who is on no preseason roster (season,
+    mlbam_id, rate: WAR per PA or inning, runs_rate: offense runs per PA or runs above average per
+    inning), computed as for a rostered player at a nominal playing time. Players the learned
+    rate models do not cover (no history) get none."""
+    from bucco.models.ml import hitters as mlh
+    from bucco.models.ml import pitchers as mlp
+    from bucco.models.player_inputs import external_def_rates, statcast_fielding_rates
+
+    keys = ["season", "mlbam_id"]
+
+    def off(frame, kind):
+        on = roster.loc[roster["player_type"] == kind, keys].drop_duplicates().assign(_on=True)
+        x = frame.merge(on, on=keys, how="left")
+        return x[x["_on"].isna()].drop(columns="_on")
+
+    league = _league(path)
+    with duckdb.connect(str(path), read_only=True) as con:
+        bids = con.sql("select season, mlbam_id, player_name, age, "
+                       + ", ".join(f"y{k}_bsr600, y{k}_mlb_pa" for k in (1, 2, 3))
+                       + " from marts.ml_batter_features").df()
+        pids = con.sql("select season, mlbam_id, player_name, age, avg3_gs_share, tot3_gs, "
+                       "tot3_ip, tot3_bf from marts.ml_pitcher_features").df()
+    off_b = off(mlh.load_offense_all().dropna(subset=["ml_off600"]), "batter") \
+        .assign(ml_pa=NOMINAL["batting"])
+    b = batter_frame(off_b, bids, positional_rates(path), league)
+    b = marcel.apply_external_def(b, external_def_rates(path=path), league)
+    b = marcel.apply_fielding_rates(b, statcast_fielding_rates(path), league)
+    off_p = off(mlp.load_rate_all().dropna(subset=["ml_runs9"]), "pitcher") \
+        .assign(ml_ip=NOMINAL["pitching"])
+    p = pitcher_frame(off_p, pids, league)
+    return {"batting": pd.DataFrame({"season": b["season"], "mlbam_id": b["mlbam_id"],
+                                     "rate": b["war"] / b["pa"],
+                                     "runs_rate": b["off_runs"] / b["pa"]}),
+            "pitching": pd.DataFrame({"season": p["season"], "mlbam_id": p["mlbam_id"],
+                                      "rate": p["war"] / p["ip"],
+                                      "runs_rate": p["runs_per_ip"]})}
+
+
+def without_history(path=DUCKDB_PATH) -> dict[str, pd.DataFrame]:
+    """kind -> season, mlbam_id of players with no MLB or minor-league line in the four seasons
+    before (nothing for the learned models to project from)."""
+    with duckdb.connect(str(path), read_only=True) as con:
+        return {"batter": con.sql("select season, mlbam_id from marts.ml_batter_features "
+                                  "where coalesce(tot4_pa, 0) = 0").df(),
+                "pitcher": con.sql("select season, mlbam_id from marts.ml_pitcher_features "
+                                   "where coalesce(tot4_bf, 0) = 0").df()}
+
+
+def impute_no_history(batters: pd.DataFrame, pitchers: pd.DataFrame, roster: pd.DataFrame,
+                      path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Rostered projections with each player who has no history replaced by the Steamer and ZiPS
+    mean where either projects him (player_inputs.external_fill); kept as learned otherwise."""
+    from bucco.models.player_inputs import external_fill
+
+    keys = ["season", "mlbam_id"]
+    none = without_history(path)
+
+    def split(frame, kind):
+        flag = frame[keys].merge(none[kind].assign(_n=True), on=keys, how="left")["_n"]
+        flag = flag.notna().to_numpy()
+        return frame[~flag], frame[flag]
+
+    b_keep, b_none = split(batters, "batter")
+    p_keep, p_none = split(pitchers, "pitcher")
+    # only seasons the learned projections cover (not 2020: no learned PA)
+    r = roster[roster["season"].isin(set(batters["season"]) & set(pitchers["season"]))]
+    b, p = external_fill(b_keep, p_keep, r, r, path)
+    filled_b = b.merge(b_none[keys].assign(_x=True), on=keys, how="left")["_x"].notna()
+    filled_p = p.merge(p_none[keys].assign(_x=True), on=keys, how="left")["_x"].notna()
+    b_left = b_none.merge(b.loc[filled_b.to_numpy(), keys].assign(_f=True), on=keys, how="left")
+    p_left = p_none.merge(p.loc[filled_p.to_numpy(), keys].assign(_f=True), on=keys, how="left")
+    # external_fill adds every rostered player missing from the kept rows that Steamer or ZiPS
+    # projects; players with no history that neither projects keep their learned row
+    return (pd.concat([b, b_left[b_left["_f"].isna()].drop(columns="_f")], ignore_index=True),
+            pd.concat([p, p_left[p_left["_f"].isna()].drop(columns="_f")], ignore_index=True))
+
+
+def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
-    batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage."""
+    batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; rates
+    for players on no roster (`off_roster_rates`); `impute`: players with no history from the
+    Steamer and ZiPS mean (`impute_no_history`)."""
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
     from bucco.models.depth_chart_model import PlayerData
@@ -155,12 +244,14 @@ def load_ml_data(injury_sims: int, path=DUCKDB_PATH):
                            "from marts.team_matchups").df()
     batters = on_rosters(batter_projections(path=path), roster, "batter")
     pitchers = on_rosters(pitcher_projections(path=path), roster, "pitcher")
+    if impute:
+        batters, pitchers = impute_no_history(batters, pitchers, roster, path)
     return PlayerData(batters, pitchers, positions, source="learned", playing_time="optimized",
                       matchups=matchups, pitcher_playing_time="optimized",
                       optimizer_options=_optimizer_options(True, lo.DH_AGE_CREDIT, None),
                       injury_sims=injury_sims, leverage=so.LEVERAGE,
                       injury_probs=injuries.load_predictions(injuries.PREDICTIONS_OWN),
-                      sim_cap=1.0)
+                      sim_cap=1.0, rates=off_roster_rates(roster, path))
 
 
 def make_ml_il_sim_model():

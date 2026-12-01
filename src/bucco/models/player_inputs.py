@@ -9,6 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 
 import duckdb
+import numpy as np
 import pandas as pd
 
 from bucco.config import DUCKDB_PATH
@@ -519,6 +520,81 @@ def load_marcel_data(playing_time: str = "depth_chart", roster_source: str = "st
                       if injury_sims and not il_model else None,
                       injury_probs=_il_predictions(learned) if il_model else None,
                       sim_cap=sim_cap)
+
+
+IMPUTE_SOURCES = ("steamer", "zips")     # whose mean fills rostered players we cannot project
+
+
+def external_fill(batters: pd.DataFrame, pitchers: pd.DataFrame, roster: pd.DataFrame,
+                  p_roster: pd.DataFrame, path=DUCKDB_PATH,
+                  sources: tuple[str, ...] = IMPUTE_SOURCES) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Rostered players missing from `batters` / `pitchers` (the learned projections leave out
+    players with no history to project from: bucco.models.ml.projections), added from the mean of `sources`' preseason
+    projections (made before Opening Day) where any projects them: hitters' PA and offense,
+    defense and baserunning per PA; pitchers' innings, starts per game and FIP. WAR in our own
+    units (replacement level and runs per win of the season before), with no MLB positional
+    history (`has_position` false: the lineup optimizer reads his position from his whole Def).
+    Each row keeps its roster's team."""
+    with duckdb.connect(str(path), read_only=True) as con:
+        ext = con.execute(
+            "select source, season, player_type, mlbam_id, player_name, plate_appearances pa, "
+            "off_runs, def_runs, bsr_runs, wrc_plus, innings_pitched ip, games_started gs, "
+            "games, fip from marts.player_projections where mlbam_id is not null "
+            "and source in (select unnest(?)) qualify row_number() over (partition by source, "
+            "season, player_type, mlbam_id order by coalesce(plate_appearances, 0) "
+            "+ coalesce(innings_pitched, 0) desc) = 1", [list(sources)]).df()
+        league = con.sql("select * from marts.league_seasons").df()
+        ages = con.sql("select season, mlbam_id, age from marts.ml_batter_features union all "
+                       "select season, mlbam_id, age from marts.ml_pitcher_features").df() \
+            .drop_duplicates(["season", "mlbam_id"])
+    keys = ["season", "mlbam_id"]
+
+    def missing(proj, rost, kind):
+        r = rost[rost["player_type"] == kind].drop(columns="player_type")
+        x = r.merge(proj[keys].assign(_have=True), on=keys, how="left")
+        return x[x["_have"].isna()].drop(columns="_have")
+
+    # hitters: per-PA means over the sources, then our WAR
+    e = ext[(ext["player_type"] == "batter") & (ext["pa"] > 0)].copy()
+    for c in ("off_runs", "def_runs", "bsr_runs"):
+        e[c] = e[c] / e["pa"]
+    e = e.groupby(keys, as_index=False).agg(
+        player_name=("player_name", "first"), pa=("pa", "mean"), off=("off_runs", "mean"),
+        dfn=("def_runs", "mean"), bsr=("bsr_runs", "mean"), wrc_plus=("wrc_plus", "mean"))
+    b = missing(batters, roster, "batter").merge(e, on=keys).merge(ages, on=keys, how="left")
+    lg = marcel._prior_league(b, league)
+    new_b = b.assign(off_runs=b["off"] * b["pa"], def_runs=b["dfn"].fillna(0.0) * b["pa"],
+                     fld_runs=np.nan, bsr=b["bsr"].fillna(0.0) * b["pa"], has_position=False,
+                     availability=1.0, last_team_id=np.nan)
+    new_b["war"] = (new_b["off_runs"] + new_b["def_runs"]
+                    + lg["batting_replacement_runs_per_pa"].to_numpy() * new_b["pa"]) \
+        / lg["runs_per_win"].to_numpy()
+    new_b = new_b.drop(columns=["off", "dfn"])
+    # pitchers: innings, starts and FIP means; runs above average from FIP against last season
+    e = ext[(ext["player_type"] == "pitcher") & (ext["ip"] > 0)].copy()
+    e["start_share"] = (e["gs"] / e["games"].where(e["games"] > 0)).clip(0.0, 1.0)
+    e = e.groupby(keys, as_index=False).agg(
+        player_name=("player_name", "first"), ip=("ip", "mean"), gs=("gs", "mean"),
+        start_share=("start_share", "mean"), fip=("fip", "mean"))
+    p = missing(pitchers, p_roster, "pitcher").merge(e, on=keys).merge(ages, on=keys, how="left")
+    lg = marcel._prior_league(p, league)
+    share = p["start_share"].fillna(0.0)
+    rate = (lg["era"].to_numpy() - p["fip"]) / 9.0
+    penalty = pitchers.groupby("season")["start_penalty"].first() \
+        if "start_penalty" in pitchers else pd.Series(dtype=float)
+    new_p = p.assign(role=np.where(share >= 0.5, "SP", "RP"), gs=p["gs"].fillna(0.0),
+                     bf=p["ip"] * 4.3, runs_per_ip=rate, runs=rate * p["ip"],
+                     start_share=share,
+                     sp_rep_per_ip=lg["sp_replacement_runs_per_ip"].to_numpy(),
+                     rp_rep_per_ip=lg["rp_replacement_runs_per_ip"].to_numpy(),
+                     runs_per_win=lg["runs_per_win"].to_numpy(), availability=1.0,
+                     last_team_id=np.nan, start_penalty=p["season"].map(penalty))
+    rep = new_p["rp_rep_per_ip"] + (new_p["sp_rep_per_ip"] - new_p["rp_rep_per_ip"]) * share
+    new_p["war"] = (new_p["runs"] + rep * new_p["ip"]) / new_p["runs_per_win"]
+    keep_b = [c for c in batters.columns if c in new_b]
+    keep_p = [c for c in pitchers.columns if c in new_p]
+    return (pd.concat([batters, new_b[keep_b]], ignore_index=True),
+            pd.concat([pitchers, new_p[keep_p]], ignore_index=True))
 
 
 def _optimizer_options(relative: bool, dh_age: float, roster_fill: float | None) -> dict | None:
