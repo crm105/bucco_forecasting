@@ -399,7 +399,7 @@ def main(argv: list[str] | None = None) -> None:
     fc.set_defaults(func=_forecast)
 
     rep = commands.add_parser("report", help="write an HTML forecast report")
-    rep.add_argument("--model", help="default: the best model on the leaderboard")
+    rep.add_argument("--model", help="default: the frontier (bucco.models.FRONTIER)")
     rep.add_argument("--season", type=int, help="default: the upcoming season")
     rep.add_argument("--as-of", metavar="YYYY-MM-DD",
                      help="use the saved forecast with this as-of date (default: latest)")

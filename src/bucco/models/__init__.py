@@ -43,7 +43,14 @@ REGISTRY = {
     "ml_il_sim": make_ml_il_sim_model,
 }
 
+# The model we stand behind: the default for `bucco report`. Chosen, not ranked: on the wins
+# backtest several of our models tie (about 9.39 RMSE, 2012-2026), so the simplest of them is the
+# frontier. ml_il_sim: learned models fitted on players' history alone, no Marcel projection
+# (docs/R&D/ml_without_marcel.md).
+FRONTIER = "ml_il_sim"
+
 __all__ = [
+    "FRONTIER",
     "REGISTRY",
     "BlendModel",
     "ConstantModel",

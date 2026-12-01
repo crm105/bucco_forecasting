@@ -68,10 +68,10 @@ A tie (team errors correlate 0.98). Team WAR RMSE is slightly worse (8.67 agains
 from the rate side. The 2027 forecasts differ by 1.4 wins per team on average, and spread teams a
 little wider (standard deviation 6.5 wins against 6.0).
 
-## Status
+## Status (superseded: see "Frontier" below)
 
-The frontier is unchanged: the history-only variant is no better on wins and slightly worse on
-team WAR. It stays registered for the next round (regressed history features, then dropping the rest of Marcel: defense,
+The frontier was unchanged at this point: the history-only variant was no better on wins and
+slightly worse on team WAR. It stays registered for the next round (regressed history features, then dropping the rest of Marcel: defense,
 baserunning, start share; `ml_il_sim` already projects without it).
 
 ## Shrunk history features (2026-12-01)
@@ -102,7 +102,7 @@ Injured-list log loss: hitters 1.2142 (1.2158 before, 1.2135 with Marcel inputs)
 model (offense: 4-season average then `s1200r_off600`; PA: `pt_a_mlb_pa` beside last season's
 MLB PA; pitcher rate: `s200r_fip700` first; innings: `pt_a_mlb_ip` first).
 
-## Where the remaining rate error is (frontier, 2012-2026)
+## Where the remaining rate error is (`marcel_ml_il_sim`, 2012-2026)
 
 Team rate error ("perfect playing time") split by player group, each group's share = its team
 error's covariance with the total over the total's variance:
@@ -140,3 +140,21 @@ roster history. Organization depth has been tried three times without gain
 | `ml_il_sim` + imputation | 7.50 | 9.42 | 9.54 | 9.81 | 8.70 |
 
 The forecast with no Marcel projection anywhere is level with the Marcel-based one on wins.
+
+## Frontier: `ml_il_sim` (2026-12-01)
+
+Adopted as the frontier (`bucco.models.FRONTIER`, the default for `bucco report`): the simplest
+of the models that tie on wins, with no Marcel projection anywhere (no age curves, availability
+factors, minor-league translations or component regression), and on the shrunk-feature fits the
+best on the backtest:
+
+| Wins, without 2020 | 2012-26 MAE / RMSE | 2016-26 | 2022-26 |
+| --- | --- | --- | --- |
+| `marcel_ml_hitter_pa` | 7.49 / 9.39 | 7.53 / 9.49 | 7.78 / 9.58 |
+| `marcel_ml_il_sim` | 7.47 / 9.39 | 7.53 / 9.51 | 7.83 / 9.68 |
+| **`ml_il_sim`** | **7.43 / 9.34** | **7.43 / 9.39** | **7.71** / 9.71 |
+
+Imputation stays off. The frontier is named rather than taken from the top of the leaderboard,
+which a hundredth of a win can reorder. Not yet supported by `bucco outlook`: its free-agent
+section needs playing time for unsigned players, which the learned playing-time models do not
+predict (they cover rostered players).

@@ -107,3 +107,10 @@ model_labels:
     Marcel with learned models and injury draws (our own player projections and learned playing
     time; each player's injured-list time drawn from a learned injury model, lineups and
     pitching staffs re-optimized in each simulated season)
+  marcel_ml_il_sim_own: >-
+    Marcel with learned models fitted on history alone (as above, the learned models without
+    Marcel's projections among their inputs)
+  ml_il_sim: >-
+    Learned models (our own player projections from players' history alone, no Marcel:
+    hitters' PA and offense, pitchers' innings and rates, each player's injured-list time;
+    lineups and pitching staffs re-optimized in each simulated season)
