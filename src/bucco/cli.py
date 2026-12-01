@@ -10,6 +10,7 @@
     bucco extract mlb-half-splits [--seasons 2024 2025] [--refresh]
     bucco extract mlb-role-splits [--seasons 2024 2025] [--refresh]
     bucco extract savant [--seasons 2024 2025] [--refresh]
+    bucco extract bref [--refresh]
     bucco extract mlb-rosters [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-batting [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-pitching [--seasons 2024 2025] [--refresh]
@@ -45,6 +46,7 @@ from bucco import forecast
 from bucco.config import DATA_DIR, REPORTS_DIR, TRANSFORM_DIR
 from bucco.evaluate import backtest, leaderboard, projection_report, team_war
 from bucco.extract import (
+    bref,
     mlb_api,
     mlb_half_splits,
     mlb_minor_stats,
@@ -113,6 +115,8 @@ def _extract(args: argparse.Namespace) -> None:
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
         savant.extract_fielding(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
+    if args.target in ("bref", "all"):
+        bref.extract_war(refresh=getattr(args, "refresh", False))
     if args.target in ("projections", "all"):
         projections.extract_projections()
     if args.target in ("player-projections", "all"):
@@ -346,6 +350,11 @@ def main(argv: list[str] | None = None) -> None:
                                   "2015) and fielding run value (from 2016)")
     sav.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     sav.add_argument("--refresh", action="store_true", help="fetch again even if saved")
+    bref_parser = targets.add_parser("bref",
+                                     help="Baseball-Reference's WAR batting table: Defensive "
+                                          "Runs Saved by player and season, from 2003 (one "
+                                          "request)")
+    bref_parser.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     psplits = targets.add_parser("mlb-player-splits",
                                  help="players' home/road and batter-side splits, for park "
                                       "factors by side (three requests per season)")
