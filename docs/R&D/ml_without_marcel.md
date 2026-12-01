@@ -73,3 +73,70 @@ little wider (standard deviation 6.5 wins against 6.0).
 The frontier is unchanged: the history-only variant is no better on wins and slightly worse on
 team WAR. It stays registered for the next round (regressed history features, then dropping the rest of Marcel: defense,
 baserunning, start share; `ml_il_sim` already projects without it).
+
+## Shrunk history features (2026-12-01)
+
+The history-only models trailed the Marcel-input ones mostly where Marcel is strongest: a
+weighted average over seasons pulled toward the league average by an amount that shrinks with
+playing time. Shallow trees approximate that smooth combination coarsely, so it is now built in
+dbt as fixed functions of each player's own history (`ml_batter_shrunk`, `ml_pitcher_shrunk`,
+`scs{R}_` in `ml_statcast_features`): every league-relative rate of the three seasons before,
+weighted equally or 5/4/3, shrunk by 200, 600 or 1200 PA (batters faced) of league average, with
+its reliability; Statcast measures shrunk by 150 or 600 PA; playing-time baselines (0.5 x last
+season + 0.1 x the season before, and the 5/4/3 average, of total and MLB-only volume). Several
+versions of each, so the models choose. No Marcel projection is run.
+
+Holdout 2016-2026 (same players and windows as above):
+
+| Variant | Hitter PA RMSE | WAR-wtd | Offense /600 | Pitcher IP RMSE | WAR-wtd | Runs /9 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Production (Marcel inputs, old features) | 144.5 | 0.489 | 16.23 | 35.7 | 0.465 | 0.790 |
+| History + Marcel inputs | 144.6 | 0.490 | 16.16 | 35.7 | 0.462 | 0.781 |
+| History only | 146.6 | 0.500 | 16.29 | 36.2 | 0.471 | 0.786 |
+| **History only + shrunk features** | 146.1 | 0.497 | 16.23 | 36.0 | 0.468 | **0.782** |
+
+Share of the gap to the Marcel-input variant closed: hitter PA 22%, offense 46% (now level with
+production), pitcher innings 42%, pitcher rate 80% (2022-26: 0.772, the best of all variants).
+Injured-list log loss: hitters 1.2142 (1.2158 before, 1.2135 with Marcel inputs), pitchers
+1.2032 (1.2040, 1.2005). SHAP: the shrunk and baseline features take over at the top of every
+model (offense: 4-season average then `s1200r_off600`; PA: `pt_a_mlb_pa` beside last season's
+MLB PA; pitcher rate: `s200r_fip700` first; innings: `pt_a_mlb_ip` first).
+
+## Where the remaining rate error is (frontier, 2012-2026)
+
+Team rate error ("perfect playing time") split by player group, each group's share = its team
+error's covariance with the total over the total's variance:
+
+* Hitters: every experience group's share of the error equals its share of PA; established
+  hitters (1000+ MLB PA in three seasons) carry 52%, 43% from offense. Older hitters are
+  over-projected (31-33: +0.29, 34+: +0.34 WAR per 600 PA, against about +0.14 overall).
+* Pitchers: established pitchers are projected best (31% of the error, 35% of innings);
+  pitchers with little or no MLB time are over-projected (+0.38 to +0.47 WAR per 180, against
+  about +0.17); pitchers on no roster 17%.
+
+## Players off the rosters and players with no history (ml_il_sim)
+
+Players on no Opening Day 40-man had no projection: 7.5% of PA and 11.6% of innings, about half
+in-season debuts and half veterans on minor-league deals; plus a few arrivals from Japan, Korea
+and Cuba with no history at all (the most valuable per player), and a few gaps in the MLB API's
+roster history. Organization depth has been tried three times without gain
+([mlb_rosters.md](mlb_rosters.md), [ml_playing_time.md](ml_playing_time.md), bench fill in
+[il_model.md](il_model.md)).
+
+* `ml_il_sim` now rates every player with a history who is on no roster (PlayerData.rates,
+  learned rates only) and gives him no playing time; `bucco evaluate` scores those rates in a
+  column of their own: 2.26 WAR per 600 PA (rostered 1.80), 1.95 per 180 innings (1.60).
+* `impute` (off): rostered players with no history take the Steamer and ZiPS mean (22 hitters,
+  42 pitchers, 2012-2027: Yoshida, Suzuki, Abreu, Yamamoto, Tanaka, Darvish...). Better player
+  playing time, slightly worse wins (below), so left off for now.
+
+`ml_il_sim` on the first history-only fits (before the shrunk features), wins 2012-2026 without
+2020:
+
+| | MAE | RMSE | 2016-26 RMSE | 2022-26 RMSE | Team WAR RMSE |
+| --- | --- | --- | --- | --- | --- |
+| `marcel_ml_il_sim` | 7.47 | 9.39 | 9.51 | 9.68 | 8.53 |
+| `ml_il_sim` | 7.47 | 9.39 | 9.50 | 9.76 | 8.68 |
+| `ml_il_sim` + imputation | 7.50 | 9.42 | 9.54 | 9.81 | 8.70 |
+
+The forecast with no Marcel projection anywhere is level with the Marcel-based one on wins.
