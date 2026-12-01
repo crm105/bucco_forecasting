@@ -8,7 +8,16 @@
   Single-A, weighted by batters faced) are null before 2006. go: MLB ground-out share of ground
   and air outs, against that season's MLB average (weighted by batters faced). Injured-list
   columns: 0 for a season with none from 2009, null before.
+
+  start_eq: starts counted by their length, so an opener's one-inning start is not a start. An
+  MLB season's starts are capped at its innings as a starter (stg_mlb__role_splits) over
+  start_ip (3: openers average about an inning, so each counts a third; starts that average 3
+  innings or more, bulk and injury-shortened ones included, count in full); minor-league starts
+  count in full (no starter/reliever split there). Scaled like
+  the other MLB counts. start_eq_share: start_eq over games.
 #}
+
+{% set start_ip = 3.0 %}
 
 {% set parts = ['k_runs', 'bb_runs', 'hr_runs', 'other_runs'] %}
 {% set summed = ['bf', 'outs', 'gs', 'games'] + parts %}
@@ -31,9 +40,13 @@ mlb as (
         p.{{ c }}_neutral * league.scale as {{ c }},
         {% endfor %}
         p.ground_outs,
-        p.air_outs
+        p.air_outs,
+        case when sp.outs is null then p.gs
+             else least(p.gs, sp.outs / 3.0 / {{ start_ip }}) end * league.scale as start_eq
     from {{ ref('player_pitching_seasons') }} as p
     join league using (season)
+    left join {{ ref('stg_mlb__role_splits') }} as sp
+        on sp.season = p.season and sp.mlbam_id = p.mlbam_id and sp.role = 'starter'
 
 ),
 
@@ -63,6 +76,7 @@ combined as (
         coalesce(minor.bf, 0) as milb_bf,
         coalesce(mlb.outs, 0) / 3.0 as mlb_ip,
         coalesce(mlb.gs, 0) as mlb_gs,
+        coalesce(mlb.start_eq, 0) + coalesce(minor.gs, 0) as start_eq,
         minor.milb_level,
         mlb.ground_outs / nullif(mlb.ground_outs + mlb.air_outs, 0) as go_raw
     from mlb
@@ -100,6 +114,8 @@ select
     c.mlb_ip,
     c.mlb_gs,
     c.gs / nullif(c.games, 0) as gs_share,
+    c.start_eq,
+    c.start_eq / nullif(c.games, 0) as start_eq_share,
     case when c.season >= 2006 then c.milb_bf / nullif(c.bf, 0) end as milb_share,
     case when c.season >= 2006 then c.milb_level end as milb_level,
     {% for c in parts %}

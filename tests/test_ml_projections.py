@@ -35,7 +35,7 @@ def test_pitcher_role_starts_and_war_follow_his_three_season_history():
     preds = pd.DataFrame({"season": [2016, 2016], "mlbam_id": [1, 2],
                           "ml_ip": [180.0, 60.0], "ml_runs9": [1.8, -0.9]})
     ids = pd.DataFrame({"season": [2016, 2016], "mlbam_id": [1, 2], "player_name": ["S", "R"],
-                        "age": [28, 30], "avg3_gs_share": [0.9, 0.1], "tot3_gs": [90.0, 2.0],
+                        "age": [28, 30], "start_share_w3": [0.9, 0.1], "tot3_start_eq": [90.0, 2.0],
                         "tot3_ip": [540.0, 200.0], "tot3_bf": [2250.0, np.nan]})
     out = mp.pitcher_frame(preds, ids, _league()).set_index("mlbam_id")
     assert out.loc[1, "role"] == "SP" and out.loc[2, "role"] == "RP"

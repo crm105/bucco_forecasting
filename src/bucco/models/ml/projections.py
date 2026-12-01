@@ -10,8 +10,10 @@ Every player on an Opening Day 40-man roster from FIRST_SEASON gets:
   already includes it) his plain three-season average per 600 PA. WAR = (offense + defense +
   replacement runs) / runs per win, at the league constants of the season before.
 * pitchers: innings and FIP-based runs above average per 9 from the learned models
-  (bucco.models.ml.pitchers); start share, starts per inning and batters faced per inning his
-  plain three-season averages (MLB and minors); replacement level by start share; the staff
+  (bucco.models.ml.pitchers); start share his starts over games, the last three seasons weighted
+  5/4/3, each start counted by its length so an opener's one-inning start is not a start
+  (ml_pitcher_features.start_share_w3); starts and batters faced per inning his three-season
+  totals (MLB and minors); replacement level by start share; the staff
   optimizer's start penalty fitted on earlier seasons (bucco.models.innings).
 
 No Marcel projection is involved. `ml_il_sim` runs them through the same lineup and staff
@@ -105,19 +107,19 @@ def batter_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH) -> p
 
 def pitcher_frame(preds: pd.DataFrame, ids: pd.DataFrame, league: pd.DataFrame) -> pd.DataFrame:
     """Pitcher projections before the start penalty: preds (season, mlbam_id, ml_ip, ml_runs9),
-    ids (season, mlbam_id, player_name, age, avg3_gs_share, tot3_gs, tot3_ip, tot3_bf) and
+    ids (season, mlbam_id, player_name, age, start_share_w3, tot3_start_eq, tot3_ip, tot3_bf) and
     league_seasons."""
     p = preds.dropna(subset=["ml_ip"]).merge(ids, on=["season", "mlbam_id"], how="left")
     p = p[p["season"] >= FIRST_SEASON].reset_index(drop=True)
     lg = marcel._prior_league(p, league)
     ip = p["ml_ip"].astype(float)
     per_ip = p["tot3_ip"].where(p["tot3_ip"] > 0)
-    share = p["avg3_gs_share"].fillna(0.0).clip(0.0, 1.0)
+    share = p["start_share_w3"].fillna(0.0).clip(0.0, 1.0)
     rate = p["ml_runs9"].fillna(0.0) / 9.0
     out = pd.DataFrame({
         "season": p["season"], "mlbam_id": p["mlbam_id"], "player_name": p["player_name"],
         "age": p["age"], "role": np.where(share >= 0.5, "SP", "RP"), "ip": ip,
-        "gs": (p["tot3_gs"] / per_ip).fillna(0.0) * ip,
+        "gs": (p["tot3_start_eq"] / per_ip).fillna(0.0) * ip,
         "bf": (p["tot3_bf"] / per_ip).fillna(4.3) * ip,
         "runs_per_ip": rate, "runs": rate * ip, "start_share": share,
         "sp_rep_per_ip": lg["sp_replacement_runs_per_ip"].to_numpy(),
@@ -138,7 +140,7 @@ def pitcher_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH) -> 
 
     preds = preds if preds is not None else mlp.load_predictions(path=mlp.PREDICTIONS_OWN)
     with duckdb.connect(str(path), read_only=True) as con:
-        ids = con.sql("select season, mlbam_id, player_name, age, avg3_gs_share, tot3_gs, "
+        ids = con.sql("select season, mlbam_id, player_name, age, start_share_w3, tot3_start_eq, "
                       "tot3_ip, tot3_bf from marts.ml_pitcher_features").df()
         history = con.sql("select * from marts.player_pitching_seasons").df()
     out = pitcher_frame(preds, ids, _league(path))
@@ -171,7 +173,7 @@ def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH) -> dict[str, pd.Dat
         bids = con.sql("select season, mlbam_id, player_name, age, "
                        + ", ".join(f"y{k}_bsr600, y{k}_mlb_pa" for k in (1, 2, 3))
                        + " from marts.ml_batter_features").df()
-        pids = con.sql("select season, mlbam_id, player_name, age, avg3_gs_share, tot3_gs, "
+        pids = con.sql("select season, mlbam_id, player_name, age, start_share_w3, tot3_start_eq, "
                        "tot3_ip, tot3_bf from marts.ml_pitcher_features").df()
     off_b = off(mlh.load_offense_all().dropna(subset=["ml_off600"]), "batter") \
         .assign(ml_pa=NOMINAL["batting"])

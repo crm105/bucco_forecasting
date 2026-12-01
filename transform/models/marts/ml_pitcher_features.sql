@@ -10,6 +10,9 @@
     seasons (n = 2, 3, 4).
   * avg{n}_*: the four run parts per 700 batters faced and the ground-out share, each season
     weighted by batters faced; avg{n}_gs_share = starts / games. Plain averages, no regression.
+  * start_share_w3: start equivalents (an opener's short start counts by its innings,
+    int__ml_pitcher_seasons) over games, the three seasons weighted 5/4/3 by games, last first:
+    how much of a pitcher's work is starting, used for his role (not a model input).
   * y1h2_*: last season's MLB line after the All-Star break (int__ml_half_seasons): y1h2_vol
     (batters faced; 0 if none) and y1h2_share (its share of his season), rates against that half's
     league, and the change from the first half. Null for 2020, which had no break.
@@ -18,10 +21,10 @@
     target season (0 innings for a completed season with none; null for the upcoming season).
 #}
 
-{% set lags = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs', 'gs_share', 'milb_share',
+{% set lags = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs', 'start_eq', 'gs_share', 'milb_share',
                'milb_level', 'k700', 'bb700', 'hr700', 'other700', 'go', 'il_days', 'il_stints',
                'on_60_day'] %}
-{% set volumes = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs'] %}
+{% set volumes = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs', 'start_eq'] %}
 {% set rates = ['k700', 'bb700', 'hr700', 'other700', 'go'] %}
 
 with hist as (
@@ -131,6 +134,8 @@ select
         as avg{{ n }}_{{ r }},
     {% endfor %}
     {% endfor %}
+    (5 * y1_start_eq + 4 * y2_start_eq + 3 * y3_start_eq)
+        / nullif(5 * y1_games + 4 * y2_games + 3 * y3_games, 0) as start_share_w3,
     case when lagged.season <= (select season from last_completed)
          then coalesce(actual.ip, 0) end as target_ip,
     actual.pitching_runs_neutral as target_runs
