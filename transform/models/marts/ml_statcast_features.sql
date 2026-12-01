@@ -6,6 +6,10 @@
   * sc1_* .. sc3_*: each measure one to three seasons before, with that season's PA (sc{k}_sc_pa).
   * scavg_*: the PA-weighted average over the three seasons (seasons missing the measure left out).
   * scd_*: the change from two seasons before to last season (sc1 - sc2); null unless both exist.
+  * scs{R}_*: the three seasons weighted 5/4/3 by PA and pulled toward that season's league
+    average (PA-weighted, by player type) as if R more PA of it were added (R = 150, 600): each
+    season's difference from its league, shrunk, plus the latest season's league average (so in
+    the measure's own units). Null with no season of the measure.
 
   Batters add sprint speed and bat tracking (swing speed, fast-swing and squared-up rates, attack
   angle; from 2023, so from target season 2024); pitchers add fastball speed (the faster of
@@ -22,6 +26,8 @@
 {% set pitcher = ['fb_speed', 'sl_speed', 'ff_spin', 'ff_ivb', 'si_spin', 'si_ivb', 'sl_spin',
                   'sl_hbreak'] %}
 {% set measures = common + batter + pitcher %}
+{% set shrink_sc = [150, 600] %}
+{% set ws = [1.25, 1.0, 0.75] %}
 
 with sc as (
 
@@ -48,6 +54,20 @@ with sc as (
 
 ),
 
+league as (
+
+    select
+        player_type,
+        season,
+        {% for c in measures %}
+        sum({{ c }} * sc_pa) / nullif(sum(case when {{ c }} is not null then sc_pa end), 0)
+            as lg_{{ c }}{{ "," if not loop.last }}
+        {% endfor %}
+    from sc
+    group by player_type, season
+
+),
+
 spine as (
 
     select distinct player_type, season + lag.k as season, mlbam_id
@@ -66,10 +86,17 @@ select
     {% endfor %}
     {% endfor %}
     {% for c in measures %}
+    {% set last_measure = loop.last %}
     ({% for k in [1, 2, 3] %}coalesce(y{{ k }}.{{ c }} * y{{ k }}.sc_pa, 0){{ " + " if not loop.last }}{% endfor %})
         / nullif({% for k in [1, 2, 3] %}case when y{{ k }}.{{ c }} is not null then coalesce(y{{ k }}.sc_pa, 0) else 0 end{{ " + " if not loop.last }}{% endfor %}, 0)
         as scavg_{{ c }},
-    y1.{{ c }} - y2.{{ c }} as scd_{{ c }}{{ "," if not loop.last }}
+    y1.{{ c }} - y2.{{ c }} as scd_{{ c }},
+    {% for r in shrink_sc %}
+    case when {% for k in [1, 2, 3] %}y{{ k }}.{{ c }} is not null{{ " or " if not loop.last }}{% endfor %} then
+        ({% for k in [1, 2, 3] %}coalesce({{ ws[k - 1] }} * (y{{ k }}.{{ c }} - l{{ k }}.lg_{{ c }}) * y{{ k }}.sc_pa, 0){{ " + " if not loop.last }}{% endfor %})
+        / ({% for k in [1, 2, 3] %}case when y{{ k }}.{{ c }} is not null then {{ ws[k - 1] }} * coalesce(y{{ k }}.sc_pa, 0) else 0 end{{ " + " if not loop.last }}{% endfor %} + {{ r }})
+        + coalesce(l1.lg_{{ c }}, l2.lg_{{ c }}, l3.lg_{{ c }}) end as scs{{ r }}_{{ c }}{{ "," if not (loop.last and last_measure) }}
+    {% endfor %}
     {% endfor %}
 from spine
 {% for k in [1, 2, 3] %}
@@ -77,4 +104,7 @@ left join sc as y{{ k }}
     on y{{ k }}.player_type = spine.player_type
     and y{{ k }}.mlbam_id = spine.mlbam_id
     and y{{ k }}.season = spine.season - {{ k }}
+left join league as l{{ k }}
+    on l{{ k }}.player_type = spine.player_type
+    and l{{ k }}.season = spine.season - {{ k }}
 {% endfor %}

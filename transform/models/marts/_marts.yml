@@ -706,12 +706,63 @@ models:
       - name: target_ip
         description: MLB innings in the target season (0 if none; null for the upcoming season).
 
+  - name: ml_batter_shrunk
+    description: >
+      Shrunk history inputs for the learned hitter models, one row per row of ml_batter_features:
+      each rate of the three seasons before, weighted equally or 5/4/3 and pulled toward the
+      league average by 200, 600 or 1200 PA of it (s{R}{w}_), its reliability (rel{R}{w}), and
+      playing-time baselines (pt_). Fixed functions of the player's own history.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: Target season.
+        data_tests: [not_null]
+      - name: mlbam_id
+        description: MLB Advanced Media player id.
+        data_tests: [not_null]
+      - name: rel600r
+        description: Share of the 5/4/3-weighted, 600-PA-shrunk rates that is his own (0 to 1).
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1
+
+  - name: ml_pitcher_shrunk
+    description: >
+      Shrunk history inputs for the learned pitcher models, one row per row of
+      ml_pitcher_features: each FIP run part per 700 batters faced, their sum (fip700) and the
+      ground-out share of the three seasons before, weighted equally or 5/4/3 and pulled toward
+      the league average by 200, 600 or 1200 batters faced of it (s{R}{w}_), its reliability
+      (rel{R}{w}), and playing-time baselines of innings and starts (pt_). Fixed functions of the
+      player's own history.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: Target season.
+        data_tests: [not_null]
+      - name: mlbam_id
+        description: MLB Advanced Media player id.
+        data_tests: [not_null]
+      - name: rel600r
+        description: Share of the 5/4/3-weighted, 600-BF-shrunk rates that is his own (0 to 1).
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1
+
   - name: ml_statcast_features
     description: >
       Statcast leaderboard inputs for the learned models, one row per player type, target season
       and player: each measure for the three seasons before (sc1_ to sc3_), their PA-weighted
-      average (scavg_) and the change from two seasons before to last season (scd_). From
-      target season 2016.
+      average (scavg_), the change from two seasons before to last season (scd_) and the three
+      seasons weighted 5/4/3 and pulled toward the league average by 150 or 600 PA of it (scs{R}_).
+      From target season 2016.
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [player_type, season, mlbam_id]

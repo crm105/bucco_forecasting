@@ -6,7 +6,10 @@ marts.ml_batter_features and marts.ml_pitcher_features hold one row per player a
 the last 2 to 4 seasons, last season's second half and targets. marts.ml_statcast_features adds
 Statcast for the three seasons before, their average and the change from two seasons back
 (from target season 2016; missing before, which with `season` tells the models a row is from
-before Statcast). This module loads them and names each model's inputs.
+before Statcast) and the same shrunk toward the league average (scs{R}_). marts.ml_batter_shrunk
+and marts.ml_pitcher_shrunk add each rate of the three seasons before weighted and shrunk toward
+the league average (s{R}{w}_), its reliability (rel{R}{w}) and playing-time baselines (pt_).
+This module loads them and names each model's inputs.
 """
 
 from __future__ import annotations
@@ -41,28 +44,50 @@ SC_ONLY = {"batter": ["sprint_speed", "avg_swing_speed", "fast_swing_rate", "squ
                        "sl_spin", "sl_hbreak"]}
 
 
+SC_SHRINK = (150, 600)                  # league-average PA mixed into scs{R}_
+SHRINK_WEIGHTS = ("e", "r")             # equal, 5/4/3 (macro shrink_weights)
+SHRINK_VOLUMES = (200, 600, 1200)       # league-average PA or BF mixed in (shrink_volumes)
+BAT_SHRUNK = ["off600", "k", "bbr", "hrr", "sbr", "iso", "babip"]
+PIT_SHRUNK = ["k700", "bb700", "hr700", "other700", "fip700", "go"]
+BAT_BASELINES = ["pa", "mlb_pa"]
+PIT_BASELINES = ["ip", "mlb_ip", "gs", "mlb_gs"]
+
+
 def statcast(kind: str) -> list[str]:
     measures = SC_COMMON + SC_ONLY[kind]
     return ([f"sc{k}_{c}" for k in (1, 2, 3) for c in [*measures, "sc_pa"]]
-            + [f"scavg_{c}" for c in measures] + [f"scd_{c}" for c in measures])
+            + [f"scavg_{c}" for c in measures] + [f"scd_{c}" for c in measures]
+            + [f"scs{r}_{c}" for r in SC_SHRINK for c in measures])
+
+
+def shrunk(kind: str) -> list[str]:
+    """The shrunk rates, their reliability and the playing-time baselines of `kind`
+    (marts.ml_{kind}_shrunk)."""
+    rates, vols = ((BAT_SHRUNK, BAT_BASELINES) if kind == "batter"
+                   else (PIT_SHRUNK, PIT_BASELINES))
+    return ([f"rel{r}{w}" for w in SHRINK_WEIGHTS for r in SHRINK_VOLUMES]
+            + [f"s{r}{w}_{c}" for w in SHRINK_WEIGHTS for r in SHRINK_VOLUMES for c in rates]
+            + [f"pt_{a}_{v}" for a in ("a", "b") for v in vols])
 
 
 def history(kind: str) -> list[str]:
     """Every history input of `kind` ("batter" or "pitcher"): lags, totals, averages, last
-    season's second half and Statcast."""
+    season's second half, shrunk rates and playing-time baselines, and Statcast."""
     lags, totals, avgs, half = ((BAT_LAGS, BAT_TOTALS, BAT_AVERAGES, BAT_HALF) if kind == "batter"
                                 else (PIT_LAGS, PIT_TOTALS, PIT_AVERAGES, PIT_HALF))
     return ([f"y{k}_{c}" for k in LAG_YEARS for c in lags]
             + [f"tot{n}_{c}" for n in AGG_YEARS for c in totals]
             + [f"avg{n}_{c}" for n in AGG_YEARS for c in avgs]
-            + [f"y1h2_{c}" for c in half] + statcast(kind))
+            + [f"y1h2_{c}" for c in half] + shrunk(kind) + statcast(kind))
 
 
 def load(kind: str, path=DUCKDB_PATH) -> pd.DataFrame:
-    """marts.ml_{kind}_features with that type's Statcast inputs (left join)."""
-    measures = [c for c in statcast(kind)]
+    """marts.ml_{kind}_features with its shrunk inputs and that type's Statcast inputs."""
+    measures = statcast(kind)
     with duckdb.connect(str(path), read_only=True) as con:
-        f = con.sql(f"select * from marts.ml_{kind}_features").df()
+        f = con.sql(f"select f.*, s.* exclude (season, mlbam_id) "
+                    f"from marts.ml_{kind}_features as f "
+                    f"left join marts.ml_{kind}_shrunk as s using (season, mlbam_id)").df()
         sc = con.execute(f"select season, mlbam_id, {', '.join(measures)} "
                          "from marts.ml_statcast_features where player_type = ?", [kind]).df()
     f = f.merge(sc, on=["season", "mlbam_id"], how="left")
