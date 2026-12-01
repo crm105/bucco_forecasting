@@ -9,6 +9,10 @@ on the rows they all predict, over windows of target seasons (2020 left out):
   (WAR)"). The weights are the same for every variant: the production model's projected WAR
   rate (`production_weights`; 0 for a player it did not project), so the weighted score moves
   only when the playing time does.
+
+"Production" is the frontier (`bucco.models.FRONTIER`, ml_il_sim): the saved history-only fits
+(PREDICTIONS_OWN) it projects from. A fit overwrites them, so `bucco fit-ml` reads them before
+fitting.
 * rates (offense runs per 600 PA, runs per 9): RMSE weighted by actual playing time after
   removing each season's mean, for players with enough of it.
 
@@ -32,15 +36,12 @@ WINDOWS = {"2012-26": 2012, "2016-26": 2016, "2022-26": 2022}
 
 def production_weights(path=DUCKDB_PATH) -> dict[str, pd.DataFrame]:
     """kind ("batter", "pitcher") -> season, mlbam_id, w: projected WAR per PA or per inning of
-    the production model (marcel_ml_il_sim's player projections: Marcel with the saved
-    Marcel-input learned predictions swapped in)."""
-    from bucco.models.ml import hitters as mlh
-    from bucco.models.ml import pitchers as mlp
-    from bucco.models.player_inputs import marcel_projections, staff_projection_settings
+    the production model (the frontier's player projections, from the saved history-only
+    fits)."""
+    from bucco.models.ml import projections
 
-    bat, pit = marcel_projections(*staff_projection_settings(), path=path)
-    b = mlh.apply(bat, mlh.load_predictions(mlh.PREDICTIONS), path=path)
-    p = mlp.apply(pit, mlp.load_predictions("mlb"))
+    b = projections.batter_projections(path=path)
+    p = projections.pitcher_projections(path=path)
     out = {}
     for kind, x, vol in (("batter", b, "pa"), ("pitcher", p, "ip")):
         w = (x["war"] / x[vol].where(x[vol] > 0)).fillna(0.0)
@@ -152,22 +153,25 @@ FAMILIES = {"hitters": ("PA", "ml_pa", "offense", "ml_off600", 100.0, "batter"),
 
 
 def production_predictions(family: str) -> pd.DataFrame:
-    """The saved predictions of the Marcel-input fits the production models read."""
+    """The saved predictions of the history-only fits the production model (the frontier)
+    reads."""
     from bucco.models.ml import hitters as mlh
     from bucco.models.ml import pitchers as mlp
 
-    return (mlh.load_predictions(mlh.PREDICTIONS) if family == "hitters"
-            else mlp.load_predictions("mlb"))
+    return (mlh.load_predictions(mlh.PREDICTIONS_OWN) if family == "hitters"
+            else mlp.load_predictions(path=mlp.PREDICTIONS_OWN))
 
 
 def compare_to_production(family: str, preds: pd.DataFrame, weights: pd.DataFrame,
-                          others: dict[str, pd.DataFrame] | None = None
+                          others: dict[str, pd.DataFrame] | None = None,
+                          prod: pd.DataFrame | None = None
                           ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(playing-time table, rate table) of a fit's predictions (`fit_and_save`'s, with its
-    .attrs rows and rate) against the production predictions, on the rows both predict, plus
-    any `others` (name -> predictions with the same columns)."""
+    .attrs rows and rate) against the production predictions (`prod`, read before the fit
+    saved over them; production_predictions by default), on the rows both predict, plus any
+    `others` (name -> predictions with the same columns)."""
     _, pt_col, _, rate_col, min_vol, _ = FAMILIES[family]
-    prod = production_predictions(family)
+    prod = prod if prod is not None else production_predictions(family)
     sets = {"this fit": preds, "production": prod, **(others or {})}
     time = {k: v[["season", "mlbam_id", pt_col]].dropna().rename(columns={pt_col: "pred"})
             for k, v in sets.items()}

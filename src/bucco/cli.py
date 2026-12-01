@@ -219,15 +219,18 @@ def _fit_ml(args: argparse.Namespace) -> None:
 
     fmt = {"float_format": lambda x: f"{x:.3f}"}
     shap_dir = REPORTS_DIR / "ml"
-    weights = None
+    # the production (frontier) fits and weights, read before a fit saves over them
+    weights = mlr.production_weights()
+    prods = {f: mlr.production_predictions(f) for f in ("pitchers", "hitters")
+             if f in args.targets}
     for family, module in (("pitchers", pitchers), ("hitters", hitters)):
         if family not in args.targets:
             continue
         preds = module.fit_and_save(out=None if args.no_save else module.PREDICTIONS_OWN,
                                     marcel=args.marcel)
-        weights = weights if weights is not None else mlr.production_weights()
         pt, _, rate_model, _, _, kind = mlr.FAMILIES[family]
-        time_t, rate_t = mlr.compare_to_production(family, preds, weights[kind])
+        time_t, rate_t = mlr.compare_to_production(family, preds, weights[kind],
+                                                   prod=prods[family])
         print(f"{family.capitalize()[:-1]} {pt} (holdout, players both predict; WAR-weighted: "
               "each miss at the production model's projected WAR rate):")
         print(mlr.wide(time_t, ["players", "RMSE", "WAR-weighted", "bias"]).to_string(**fmt),
