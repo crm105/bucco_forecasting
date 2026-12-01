@@ -281,3 +281,22 @@ def test_statcast_fielding_replaces_the_borrowed_part_and_moves_def_and_war():
     assert out.loc[1, ["fld_runs", "def_runs", "war"]].tolist() == pytest.approx([6.0, 8.0, 3.3])
     assert out.loc[2, "def_runs"] == -2.0 and np.isnan(out.loc[2, "fld_runs"])   # no position
     assert out.loc[3, ["fld_runs", "def_runs", "war"]].tolist() == [1.0, 3.0, 2.0]  # no rate
+
+
+def test_drs_blend_moves_non_catchers_halfway_and_leaves_catchers_alone():
+    batters = pd.DataFrame({"season": [2024] * 4, "mlbam_id": [1, 2, 3, 4],
+                            "pa": [600.0, 500.0, 300.0, 400.0], "def_runs": [5.0, 4.0, -2.0, 3.0],
+                            "fld_runs": [6.0, 4.0, np.nan, 1.0], "war": [3.0, 2.5, 1.0, 2.0]})
+    league = pd.DataFrame({"season": [2023], "runs_per_win": [10.0], "runs_per_pa": [0.12],
+                           "era": [4.2], "batting_replacement_runs_per_pa": [0.03],
+                           "pitching_replacement_runs_per_ip": [0.1],
+                           "sp_replacement_runs_per_ip": [0.12],
+                           "rp_replacement_runs_per_ip": [0.08]})
+    rates = pd.DataFrame({"season": [2024] * 3, "mlbam_id": [1, 2, 3],
+                          "drs_rate": [-0.01, 0.02, 0.05], "is_catcher": [False, True, False]})
+    out = marcel.apply_drs_blend(batters, rates, league, weight=0.5).set_index("mlbam_id")
+    # 0.5 x 6 + 0.5 x (-0.01 x 600) = 0: fielding -6, Def -6, WAR -0.6
+    assert out.loc[1, ["fld_runs", "def_runs", "war"]].tolist() == pytest.approx([0.0, -1.0, 2.4])
+    assert out.loc[2, ["fld_runs", "def_runs", "war"]].tolist() == [4.0, 4.0, 2.5]    # catcher
+    assert np.isnan(out.loc[3, "fld_runs"]) and out.loc[3, "def_runs"] == -2.0         # no position
+    assert out.loc[4, ["fld_runs", "def_runs", "war"]].tolist() == [1.0, 3.0, 2.0]    # no DRS

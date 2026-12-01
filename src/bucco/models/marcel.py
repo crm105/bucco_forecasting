@@ -380,6 +380,29 @@ def apply_fielding_rates(batters: pd.DataFrame, rates: pd.DataFrame,
     return out
 
 
+def apply_drs_blend(batters: pd.DataFrame, rates: pd.DataFrame, league: pd.DataFrame,
+                    weight: float) -> pd.DataFrame:
+    """Blend each non-catcher's fielding runs with his Defensive Runs Saved projection:
+    (1 - weight) x fld_runs + weight x drs_rate x PA, moving Def and WAR by the difference at the
+    runs per win of the season before. `rates`: season, mlbam_id, drs_rate (runs per PA),
+    is_catcher. Catchers, batters with no fielding runs (no MLB positional history) and batters
+    with no DRS history keep what they had."""
+    out = batters.copy()
+    r = out[["season", "mlbam_id"]].merge(rates[["season", "mlbam_id", "drs_rate", "is_catcher"]],
+                                          on=["season", "mlbam_id"], how="left")
+    r.index = out.index
+    use = r["drs_rate"].notna() & ~r["is_catcher"].fillna(False).astype(bool) \
+        & out["fld_runs"].notna()
+    old = out["fld_runs"].fillna(0.0).astype(float)
+    new = (1.0 - weight) * old + weight * r["drs_rate"] * out["pa"].astype(float)
+    rpw = _prior_league(out, league)["runs_per_win"].to_numpy()
+    change = (new - old).where(use, 0.0)
+    out["fld_runs"] = out["fld_runs"].where(~use, new)
+    out["def_runs"] = out["def_runs"] + change
+    out["war"] = out["war"] + change / rpw
+    return out
+
+
 # ---- park fit: how a batter's profile suits his team's park ------------------------------
 # Events whose rates a park changes, with the league_seasons column of their wOBA weight (runs
 # above an out, times the wOBA scale) and of their league rate per PA.
