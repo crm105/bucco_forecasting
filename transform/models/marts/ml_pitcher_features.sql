@@ -22,10 +22,11 @@
 #}
 
 {% set lags = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs', 'start_eq', 'gs_share', 'milb_share',
-               'milb_level', 'k700', 'bb700', 'hr700', 'other700', 'go', 'il_days', 'il_stints',
-               'on_60_day'] %}
+               'milb_level', 'k700', 'bb700', 'hr700', 'other700', 'k700_mle', 'bb700_mle',
+               'hr700_mle', 'other700_mle', 'go', 'il_days', 'il_stints', 'on_60_day'] %}
 {% set volumes = ['bf', 'ip', 'gs', 'games', 'mlb_ip', 'mlb_gs', 'start_eq'] %}
-{% set rates = ['k700', 'bb700', 'hr700', 'other700', 'go'] %}
+{% set rates = ['k700', 'bb700', 'hr700', 'other700', 'k700_mle', 'bb700_mle', 'hr700_mle',
+                'other700_mle', 'go'] %}
 
 with hist as (
 

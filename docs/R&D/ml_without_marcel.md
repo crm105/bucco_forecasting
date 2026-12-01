@@ -197,3 +197,30 @@ pitching 7th, lineup 28th.
 
 Not done: the same translation for minor-league pitching (fringe pitchers are over-projected
 by about 0.4 WAR per 180 innings).
+
+## Minor-league pitching translated (2026-12-01)
+
+The same procedure for pitchers, so hitters and pitchers are treated alike:
+`int__milb_pitching_drops` chains each level's drop to MLB for each FIP run part (strikeout,
+walk, home-run, other) from pitchers at adjacent levels in the same season (100+ batters faced
+at the lower level, 50+ at the higher; only that season and earlier). 2026, runs per 700 batters
+faced: Triple-A -21, Double-A -34, High-A -46, Single-A -58. The translated parts (`*_mle`,
+summed as `fip700_mle` in the shrunk rates) go in next to the raw ones.
+
+| Pitchers, holdout 2016-26 | Innings RMSE | WAR-weighted | Runs/9 RMSE | Bias, 0 prior MLB IP |
+| --- | --- | --- | --- | --- |
+| frontier | 36.18 | 0.468 | 0.785 | +0.048 |
+| **+ translated (adopted)** | **36.08** | **0.466** | 0.786 | **+0.033** |
+
+`ml_il_sim` wins 2012-26 MAE / RMSE 7.41 / 9.33 -> 7.45 / 9.36. A near tie, unlike hitters: the
+frontier's rate model was already calibrated for prospects (pitchers with <= 300 MLB innings
+and a translated record of about -25 runs/700 were projected -0.38 runs/9 and came in at
+-0.49), having learned a discount from minor-league share and level. Adopted for symmetry with
+the hitters; the pitching drops can be tuned (or muted) later.
+
+The translation is a fixed additive drop per level and season: no age relative to level, and
+the steps include promoted players' regression (they were promoted when hot), so they likely
+run a little large. A learned translation is the natural next step for both.
+
+"Production" in the holdout tables (`bucco fit-ml`, `bucco.models.ml.report`) is now the
+frontier's own fits, with WAR weights from its projections, not the Marcel-input fits.

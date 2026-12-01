@@ -30,10 +30,11 @@ BAT_AVERAGES = ["off600", "off600_mle", "k", "bbr", "hrr", "sbr", "iso", "babip"
 BAT_HALF = ["vol", "share", "off600", "k", "bbr", "hrr", "sbr", "iso", "babip", "d_off600"]
 
 PIT_LAGS = ["bf", "ip", "gs", "games", "mlb_ip", "mlb_gs", "gs_share", "milb_share",
-            "milb_level", "k700", "bb700", "hr700", "other700", "go", "il_days", "il_stints",
-            "on_60_day"]
+            "milb_level", "k700", "bb700", "hr700", "other700", "k700_mle", "bb700_mle",
+            "hr700_mle", "other700_mle", "go", "il_days", "il_stints", "on_60_day"]
 PIT_TOTALS = ["bf", "ip", "gs", "games", "mlb_ip", "mlb_gs", "il_days"]
-PIT_AVERAGES = ["gs_share", "k700", "bb700", "hr700", "other700", "go"]
+PIT_AVERAGES = ["gs_share", "k700", "bb700", "hr700", "other700", "k700_mle", "bb700_mle",
+                "hr700_mle", "other700_mle", "go"]
 PIT_HALF = ["vol", "share", "gs_share", "k", "bb", "hr", "go", "d_k"]
 
 SC_COMMON = ["xwoba", "exit_velocity_avg", "launch_angle_avg", "barrel_batted_rate",
@@ -49,7 +50,8 @@ SC_SHRINK = (150, 600)                  # league-average PA mixed into scs{R}_
 SHRINK_WEIGHTS = ("e", "r")             # equal, 5/4/3 (macro shrink_weights)
 SHRINK_VOLUMES = (200, 600, 1200)       # league-average PA or BF mixed in (shrink_volumes)
 BAT_SHRUNK = ["off600", "off600_mle", "k", "bbr", "hrr", "sbr", "iso", "babip"]
-PIT_SHRUNK = ["k700", "bb700", "hr700", "other700", "fip700", "go"]
+PIT_SHRUNK = ["k700", "bb700", "hr700", "other700", "fip700", "k700_mle", "bb700_mle",
+              "hr700_mle", "other700_mle", "fip700_mle", "go"]
 BAT_BASELINES = ["pa", "mlb_pa"]
 PIT_BASELINES = ["ip", "mlb_ip", "gs", "mlb_gs"]
 

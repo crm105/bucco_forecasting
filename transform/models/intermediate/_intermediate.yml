@@ -149,6 +149,11 @@ models:
           so an opener's one-inning start is a third of a start; minor-league starts in full.
       - name: start_eq_share
         description: Start equivalents per game.
+      - name: k700_mle
+        description: >
+          k700 with the minor-league batters faced translated to MLB equivalents
+          (int__milb_pitching_drops); likewise bb700_mle, hr700_mle, other700_mle. Null when a
+          minor-league level has no drop for the season.
 
   - name: int__milb_batting_drops
     description: >
@@ -167,6 +172,26 @@ models:
         description: Offense runs per PA from that level to MLB (negative); null with too few pairs.
       - name: drop600
         description: drop per 600 PA.
+
+  - name: int__milb_pitching_drops
+    description: >
+      How much worse a minor-league pitching line plays in the majors, by FIP run part: one row
+      per season and level (A, A+, AA, AAA), chained from pitchers at adjacent levels in the same
+      season, using only that season and earlier. See the model file for details.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, level]
+    columns:
+      - name: level
+        data_tests:
+          - accepted_values:
+              values: ['A', 'A+', 'AA', 'AAA']
+      - name: drop_k
+        description: >
+          Strikeout runs per batter faced from that level to MLB (negative); likewise drop_bb,
+          drop_hr and drop_other. Null with too few pairs.
+      - name: drop700
+        description: The four drops summed, per 700 batters faced.
 
   - name: int__ml_half_seasons
     description: >

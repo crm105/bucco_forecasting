@@ -15,6 +15,11 @@
   innings or more, bulk and injury-shortened ones included, count in full); minor-league starts
   count in full (no starter/reliever split there). Scaled like
   the other MLB counts. start_eq_share: start_eq over games.
+
+  k700_mle, bb700_mle, hr700_mle, other700_mle: the run parts with each minor-league level
+  translated to a major-league equivalent (its drop to MLB, int__milb_pitching_drops, fitted on
+  that season and earlier); equal to the plain parts for a season with no minor-league batters
+  faced, null where a level's drop is unknown.
 #}
 
 {% set start_ip = 3.0 %}
@@ -53,15 +58,21 @@ mlb as (
 minor as (
 
     select
-        season,
-        mlbam_id,
+        m.season,
+        m.mlbam_id,
         {% for c in summed %}
-        sum({{ c }}) as {{ c }},
+        sum(m.{{ c }}) as {{ c }},
         {% endfor %}
-        sum(case level when 'AAA' then 1 when 'AA' then 2 when 'A+' then 3 when 'A' then 4 end
-            * bf) / nullif(sum(bf), 0) as milb_level
-    from {{ ref('minor_pitching_seasons') }}
-    group by season, mlbam_id
+        {% for c in parts %}
+        case when count(d.drop_k) = count(*)
+             then sum(m.{{ c }} + d.drop_{{ c | replace('_runs', '') }} * m.bf) end
+            as {{ c }}_mle,
+        {% endfor %}
+        sum(case m.level when 'AAA' then 1 when 'AA' then 2 when 'A+' then 3 when 'A' then 4 end
+            * m.bf) / nullif(sum(m.bf), 0) as milb_level
+    from {{ ref('minor_pitching_seasons') }} as m
+    left join {{ ref('int__milb_pitching_drops') }} as d using (season, level)
+    group by m.season, m.mlbam_id
 
 ),
 
@@ -72,6 +83,10 @@ combined as (
         coalesce(mlb.mlbam_id, minor.mlbam_id) as mlbam_id,
         {% for c in summed %}
         coalesce(mlb.{{ c }}, 0) + coalesce(minor.{{ c }}, 0) as {{ c }},
+        {% endfor %}
+        {% for c in parts %}
+        case when minor.bf > 0 and minor.{{ c }}_mle is null then null
+             else coalesce(mlb.{{ c }}, 0) + coalesce(minor.{{ c }}_mle, 0) end as {{ c }}_mle,
         {% endfor %}
         coalesce(minor.bf, 0) as milb_bf,
         coalesce(mlb.outs, 0) / 3.0 as mlb_ip,
@@ -120,6 +135,7 @@ select
     case when c.season >= 2006 then c.milb_level end as milb_level,
     {% for c in parts %}
     c.{{ c }} / nullif(c.bf, 0) * 700 as {{ c | replace('_runs', '700') }},
+    c.{{ c }}_mle / nullif(c.bf, 0) * 700 as {{ c | replace('_runs', '700') }}_mle,
     {% endfor %}
     c.go_raw - league_go.lg_go as go,
     {% for col in ['il_days', 'il_stints', 'on_60_day'] %}
