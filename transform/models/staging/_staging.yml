@@ -390,6 +390,19 @@ models:
         description: Total fielding run value (runs saved; positive is good).
         data_tests: [not_null]
 
+  - name: stg_mlb__role_splits
+    description: >
+      Pitchers' MLB lines as a starter and as a reliever, typed: one row per season, pitcher and
+      role (starter, reliever).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id, role]
+    columns:
+      - name: role
+        data_tests:
+          - accepted_values:
+              values: [starter, reliever]
+
   - name: stg_mlb__half_splits
     description: >
       Players' lines before and after the All-Star break, typed: one row per season, player,

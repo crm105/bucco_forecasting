@@ -191,6 +191,14 @@ sources:
         meta:
           external_location: "read_parquet('{{ env_var('BUCCO_DATA_DIR', '../data') }}/cache/mlb_api/half_splits/*.parquet', union_by_name = true)"
 
+      - name: role_splits
+        description: >
+          Pitchers' lines as a starter and as a reliever, from 2000: one row per pitcher and role
+          (starter, reliever) with games, starts, outs and batters faced. Saved by `bucco extract
+          mlb-role-splits`.
+        meta:
+          external_location: "read_parquet('{{ env_var('BUCCO_DATA_DIR', '../data') }}/cache/mlb_api/role_splits/*.parquet', union_by_name = true)"
+
       - name: player_splits
         description: >
           Players' season lines split four ways, from 2000: batters at home and on the road

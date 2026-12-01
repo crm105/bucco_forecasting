@@ -93,6 +93,15 @@ sources:
           learned models' second-half inputs.
         output: data/cache/mlb_api/half_splits/season=<year>.parquet
         feeds: stg_mlb__half_splits
+      role_splits:
+        endpoint: /stats
+        params: {stats: statSplits, group: pitching, playerPool: ALL, sitCodes: "sp,rp"}
+        note: >
+          Pitchers' lines as a starter and as a reliever, one league-wide request per season.
+          Checked that both roles are there, that relievers have no starts and that there are two
+          starts per game. Tells openers (one-inning starts) from starters.
+        output: data/cache/mlb_api/role_splits/season=<year>.parquet
+        feeds: stg_mlb__role_splits
       people:
         endpoint: /people
         params: {personIds: "<up to 150 ids>", fields: "birthDate, batSide, pitchHand, primaryPosition, ..."}
