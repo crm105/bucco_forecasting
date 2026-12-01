@@ -15,12 +15,11 @@ title: "{team_name} {season} outlook"
 # {as_of}, {source_label}
 date_line: "{source_label} player projections · forecast as of {as_of}"
 
-# What-if pages (`bucco outlook --add/--remove`). {moves}, {base_wins}, {base_rank}
+# What-if pages (`bucco outlook --add/--remove`). {moves}, {base_wins}, {base_rank},
+# {playing_time}
 scenario_note: >-
   **What-if:** {moves}. Every team's forecast is re-run with this move, so the numbers here are
-  not the saved forecast's ({base_wins} wins, {base_rank}, without it). A player added from
-  outside a 40-man roster plays at Marcel's projected playing time, as the free agents below
-  do: the learned playing-time model covers only rostered players.
+  not the saved forecast's ({base_wins} wins, {base_rank}, without it). {playing_time}
 # {player}, {team_short}
 scenario_add: "{player} signs with the {team_short}"
 scenario_resign: "{player} re-signs with the {team_short}"
@@ -128,13 +127,12 @@ move_rotation: >-
   absence from any of them would cost a large part of the staff's value.
 
 fa_heading: "Free-agent targets"
-# {unsigned}
+# {unsigned}, {fa_playing_time}
 fa_intro: >-
   {unsigned} To value each one, we add him to the
   roster and re-run the lineup optimizer. The gain is the change in team batting WAR, with
   everyone else's playing time and positions re-shuffled to fit him in, so it already counts
-  the players who lose time (the two who lose most are listed). Projected WAR and PA are the
-  projection's own, wherever he signs.
+  the players who lose time (the two who lose most are listed). {fa_playing_time}
 # {names}
 fa_off_position: >-
   Marked *: the optimizer would put {names} mostly at a position they did not play last season.
@@ -198,6 +196,11 @@ source_labels:
     with Statcast inputs; each player's injured-list time drawn from a learned injury model and
     lineups and staffs re-optimized in each of 50 simulated seasons; fielding from Statcast
     fielding run value, Steamer and ZiPS where there is none)
+  ml_il: >-
+    Our own learned models from players' history alone, no Marcel (hitters' PA and offense,
+    pitchers' innings and rates, with Statcast inputs; each player's injured-list time drawn from
+    a learned injury model and lineups and staffs re-optimized in each of 50 simulated seasons;
+    fielding from Statcast fielding run value, Steamer and ZiPS where there is none)
   marcel_ml_il_own: >-
     Our own Marcel with learned models fitted on players' history alone, no Marcel projection
     among their inputs (hitters' PA and offense, pitchers' innings and rates, with Statcast
@@ -205,9 +208,10 @@ source_labels:
     staffs re-optimized in each of 50 simulated seasons; fielding from Statcast fielding run
     value, Steamer and ZiPS where there is none)
 
-# Sentences that depend on where the projections come from. Each source needs all five:
+# Sentences that depend on where the projections come from. Each source needs all of them:
 # pitching (positions intro), rate and pitchers (leaders note), division (division note),
-# unsigned (free-agent intro) and list (free-agent caveat). No placeholders.
+# unsigned and fa_playing_time (free-agent intro), list (free-agent caveat) and
+# scenario_playing_time (what-if note). No placeholders.
 source_notes:
   steamer: &public
     pitching: >-
@@ -217,9 +221,15 @@ source_notes:
     pitchers: "the projection, which the forecast uses as is"
     division: "pitching as projected"
     unsigned: "Players the projection lists with no team are unsigned."
+    fa_playing_time: "Projected WAR and PA are the projection's own, wherever he signs."
+    scenario_playing_time: "An added player plays at the projection's own playing time."
     list: "the projection file"
   zips: *public
   marcel_park: &marcel
+    fa_playing_time: "Projected WAR and PA are the projection's own, wherever he signs."
+    scenario_playing_time: >-
+      A player added from outside a 40-man roster plays at Marcel's projected playing time, as
+      the free agents below do: the learned playing-time model covers only rostered players.
     pitching: >-
       Pitching is our depth chart's share of each team's innings, the same as the forecast uses;
       the rotation is pitchers who start at least half their games
@@ -320,3 +330,16 @@ source_notes:
       unsigned pitchers at their own baseline innings, with learned rates.
     list: "the Steamer file"
   marcel_ml_il_own: *marcel_ml_il
+  ml_il:
+    <<: *marcel_ml_il
+    fa_playing_time: >-
+      Projected WAR and PA are what he would get on this team, so they differ from team to team.
+    scenario_playing_time: >-
+      An added player gets the playing time our learned models expect for him on this team, as
+      the free agents below do.
+    unsigned: >-
+      Players the Steamer file lists with no team are unsigned; every number here is our own
+      projection; fielding is our Statcast projection where a player has Statcast fielding,
+      otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
+      re-optimizing the lineup once, without injury draws, each at the PA or innings our learned
+      models expect him to get on this team (its roster with him on it), with learned rates.

@@ -238,9 +238,11 @@ def test_a_what_if_page_says_so_and_gets_its_own_file():
     text = r.load_text()
     data = {"scenario": {"moves": [{"name": "Brandon Lowe", "move": "add", "back": True}],
                          "base_wins": 81.8, "base_rank": 10, "slug": "with_lowe"},
-            "season": 2027, "model": "m", "team": "PIT", "as_of": "2026-11-27"}
+            "season": 2027, "model": "m", "team": "PIT", "as_of": "2026-11-27",
+            "source": "ml_il"}
     note = r.scenario_html(data, text, "Pirates")
     assert "Brandon Lowe re-signs with the Pirates" in note and "81.8 wins, 10th" in note
+    assert "learned models expect for him on this team" in note
     assert r.outlook_path(data, Path("x")).name == "m_pit_outlook_2026-11-27_with_lowe.html"
     assert r.scenario_html({}, text, "Pirates") == ""
     data["scenario"]["moves"] = [{"name": "Tim Tawa", "move": "add", "back": False, "from": "AZ"}]

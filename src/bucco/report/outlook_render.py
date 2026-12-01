@@ -25,7 +25,7 @@ TEXT_PATH = REPO_ROOT / "config" / "outlook_text.yml"
 ALLOWED: dict[str, set[str]] = {
     "title": {"team_name", "season"},
     "date_line": {"as_of", "source_label"},
-    "scenario_note": {"moves", "base_wins", "base_rank"},
+    "scenario_note": {"moves", "base_wins", "base_rank", "playing_time"},
     "scenario_add": {"player", "team_short"},
     "scenario_resign": {"player", "team_short"},
     "scenario_remove": {"player", "team_short"},
@@ -53,10 +53,11 @@ ALLOWED: dict[str, set[str]] = {
     "positions_intro": {"pitching"},
     "leaders_note": {"rate", "pitchers"},
     "division_note": {"division"},
-    "fa_intro": {"unsigned"},
+    "fa_intro": {"unsigned", "fa_playing_time"},
     "fa_caveat": {"list"},
 }
-SOURCE_NOTES = ["pitching", "rate", "pitchers", "division", "unsigned", "list"]
+SOURCE_NOTES = ["pitching", "rate", "pitchers", "division", "unsigned", "fa_playing_time", "list",
+                "scenario_playing_time"]
 REQUIRED = [
     "kicker", "title", "date_line", "intro", "hero_wins", "hero_range", "hero_team_war",
     "hero_pitching", "hero_batting", "hero_avg", "strengths_heading", "weaknesses_heading",
@@ -312,8 +313,10 @@ def scenario_html(data: dict, text: dict, short: str) -> str:
         return fill(text[key], player=m["name"], team_short=short)
 
     phrases = [phrase(m) for m in sc["moves"]]
+    notes = text["source_notes"][data["source"]]
     note = fill(text["scenario_note"], moves=and_join(phrases),
-                base_wins=f"{sc['base_wins']:.1f}", base_rank=ordinal(sc["base_rank"]))
+                base_wins=f"{sc['base_wins']:.1f}", base_rank=ordinal(sc["base_rank"]),
+                playing_time=notes["scenario_playing_time"])
     return f"<p>{note}</p>"
 
 
@@ -439,7 +442,8 @@ def render_outlook(data: dict, text: dict | None = None) -> str:
                          war=f"{b['weakest_sp_war']:.1f}", ip=f"{b['weakest_sp_ip']:.0f}")
     fa_section = ""
     if fa["batters"] or fa["pitchers"]:
-        fa_section = f"""<h2>{fill(text['fa_heading'])}</h2><p>{fill(text['fa_intro'], unsigned=notes['unsigned'])}</p>
+        fa_section = f"""<h2>{fill(text['fa_heading'])}</h2><p>{fill(text['fa_intro'], unsigned=notes['unsigned'],
+                                                        fa_playing_time=notes['fa_playing_time'])}</p>
 <div class="scroll"><table><tr><th>Free agent</th><th>Last team</th><th>Played</th>
 <th style="text-align:left">Where he would play (PA)</th><th>wRC+</th><th>Projected WAR</th>
 <th>Projected PA</th><th>Gain (WAR)</th><th>Park fit</th>

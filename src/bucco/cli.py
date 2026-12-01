@@ -57,7 +57,7 @@ from bucco.extract import (
     projections,
     savant,
 )
-from bucco.models import REGISTRY
+from bucco.models import FRONTIER, REGISTRY
 from bucco.report import data as report_data
 from bucco.report import outlook_data, outlook_render, render
 
@@ -407,8 +407,8 @@ def main(argv: list[str] | None = None) -> None:
 
     out = commands.add_parser("outlook", help="write a team outlook page (positions, free agents)")
     out.add_argument("--team", default="PIT", help="team abbreviation (default: PIT)")
-    out.add_argument("--model", default="steamer_optimized",
-                     help="a player-projection model (default: steamer_optimized)")
+    out.add_argument("--model", default=FRONTIER,
+                     help=f"a player-projection model (default: the frontier, {FRONTIER})")
     out.add_argument("--season", type=int, help="default: the latest season with a forecast")
     out.add_argument("--as-of", metavar="YYYY-MM-DD",
                      help="use the saved forecast with this as-of date (default: latest)")
