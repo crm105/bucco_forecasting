@@ -125,7 +125,11 @@ def roster_context(rows: pd.DataFrame, positions: pd.DataFrame) -> pd.DataFrame:
     over the last two seasons. Returns rows with CONTEXT: his rank by quality among the team's
     hitters and among those whose main position last season was his, how many share it, the gap
     to the best of them, and his share of the team's and the position's role."""
-    main = positions.sort_values("games", ascending=False) \
+    # main position: most games, then most starts, then by name (ties must not depend on the
+    # order rows come out of the database)
+    keys = [c for c in ("games", "games_started") if c in positions]
+    main = positions.sort_values([*keys, "position"], ascending=[False] * len(keys) + [True],
+                                 kind="stable") \
         .drop_duplicates(["season", "mlbam_id"])[["season", "mlbam_id", "position"]]
     rows = rows.merge(main, on=["season", "mlbam_id"], how="left")
     known = rows["position"].notna()
@@ -155,11 +159,13 @@ def _new_bat(rows: pd.DataFrame) -> np.ndarray:
     return new * rows["ml_off600"].fillna(0.0).clip(lower=0.0).to_numpy()
 
 
-def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
+def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame,
+                     slopes: dict[int, float] | None = None) -> pd.DataFrame:
     """Walk-forward correction of predicted PA (season, mlbam_id, pred) for hitters new to the
     majors with above-average projected bats: for each season, PA per run above average fitted
     by least squares on earlier completed seasons' errors (y - pred), from the second season with
-    predictions on; earlier seasons unchanged. rows: PA rows with y, mlb_prev, ml_off600."""
+    predictions on; earlier seasons unchanged. rows: PA rows with y, mlb_prev, ml_off600.
+    `slopes`: filled with each corrected season's PA per run."""
     x = rows[["season", "mlbam_id", "y", "mlb_prev", "ml_off600"]].merge(
         pred, on=["season", "mlbam_id"])
     x["z"] = _new_bat(x)
@@ -171,6 +177,8 @@ def correct_new_bats(pred: pd.DataFrame, rows: pd.DataFrame) -> pd.DataFrame:
             continue
         z = fit_on["z"].to_numpy()
         slope = float(z @ (fit_on["y"] - fit_on["pred"]).to_numpy() / (z @ z))
+        if slopes is not None:
+            slopes[int(t)] = slope
         now = x[x["season"] == t]
         out.loc[list(zip(now["season"], now["mlbam_id"], strict=True))] = \
             (now["pred"] + slope * now["z"]).to_numpy()
@@ -182,7 +190,7 @@ def pa_rows(rows: pd.DataFrame, off: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataF
     """PA rows with the offense model's predictions (off: season, mlbam_id, pred) as ml_off600
     and roster context."""
     with duckdb.connect(str(path), read_only=True) as con:
-        positions = con.sql("select season, mlbam_id, position, games "
+        positions = con.sql("select season, mlbam_id, position, games, games_started "
                             "from marts.player_position_games").df()
     rows = rows.merge(off.rename(columns={"pred": "ml_off600"}), on=["season", "mlbam_id"],
                       how="left")
@@ -212,7 +220,8 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) ->
     pred = walk_forward(train, rows, features("PA", marcel), targets, centered=False,
                         models=models["PA"])
     pred["pred"] = pred["pred"].clip(lower=0.0)
-    pred = correct_new_bats(pred, rows)
+    slopes: dict[int, float] = {}
+    pred = correct_new_bats(pred, rows, slopes)
     scored = rate[(rate["vol"] >= MIN_RATE_PA) & (rate["season"] >= FIRST_PREDICTED)]
     scores = {"offense": score(off, scored, centered=True,
                                baseline="marcel_off600" if marcel else None),
@@ -224,6 +233,10 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) ->
         preds.to_parquet(out)
         off.rename(columns={"pred": "ml_off600"}).to_parquet(out.with_name(
             out.stem + "_offense_all.parquet"))
+        if out == PREDICTIONS_OWN:      # for players placed on a team (bucco.models.ml.signings)
+            from bucco.models.ml import signings
+            signings.save_model("batter", upcoming, models["PA"][upcoming],
+                                slopes.get(upcoming, 0.0))
     preds.attrs.update(scores=scores, rows=rows, rate=rate, models=models)
     return preds
 

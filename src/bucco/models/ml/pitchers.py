@@ -166,6 +166,9 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) ->
         preds.to_parquet(out)
         runs9.rename(columns={"pred": "ml_runs9"}).to_parquet(out.with_name(
             out.stem + "_rate_all.parquet"))
+        if out == PREDICTIONS_OWN:      # for players placed on a team (bucco.models.ml.signings)
+            from bucco.models.ml import signings
+            signings.save_model("pitcher", upcoming, models["innings"][upcoming])
     preds.attrs.update(scores=scores, rows=inn, rate=rate, models=models)
     return preds
 

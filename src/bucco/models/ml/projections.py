@@ -58,7 +58,8 @@ def positional_rates(path=DUCKDB_PATH) -> pd.DataFrame:
 
 def batter_frame(preds: pd.DataFrame, ids: pd.DataFrame, pos: pd.DataFrame,
                  league: pd.DataFrame) -> pd.DataFrame:
-    """Hitter projections before outside defense: preds (season, mlbam_id, ml_pa, ml_off600), ids
+    """Hitter projections before outside defense (with an approximate wRC+): preds (season,
+    mlbam_id, ml_pa, ml_off600), ids
     (season, mlbam_id, player_name, age, y1-y3_bsr600 and y1-y3_mlb_pa), pos (positional_rates)
     and league_seasons."""
     b = preds.dropna(subset=["ml_pa"]).merge(ids, on=["season", "mlbam_id"], how="left") \
@@ -79,6 +80,9 @@ def batter_frame(preds: pd.DataFrame, ids: pd.DataFrame, pos: pd.DataFrame,
     out["war"] = (out["off_runs"] + out["def_runs"]
                   + lg["batting_replacement_runs_per_pa"].to_numpy() * pa) \
         / lg["runs_per_win"].to_numpy()
+    # approximate, as Marcel's: 100 x (1 + batting runs per PA / league runs per PA), no park
+    bat_rate = (out["off_runs"] - out["bsr"]) / pa.where(pa > 0)
+    out["wrc_plus"] = 100.0 * (1.0 + bat_rate / lg["runs_per_pa"].to_numpy())
     return out
 
 
@@ -224,10 +228,39 @@ def impute_no_history(batters: pd.DataFrame, pitchers: pd.DataFrame, roster: pd.
             pd.concat([p, p_left[p_left["_f"].isna()].drop(columns="_f")], ignore_index=True))
 
 
+def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH
+                       ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The saved learned predictions (hitters, pitchers), plus learned playing time for anyone on
+    `roster` in the upcoming season the saved ones leave out, such as a player put on a team by
+    a what-if roster move (bucco.models.ml.signings, placed on his roster team)."""
+    from bucco.models.ml import hitters as mlh
+    from bucco.models.ml import pitchers as mlp
+    from bucco.models.ml import signings
+
+    out = []
+    for kind, preds, col, predict in (
+            ("batter", mlh.load_predictions(mlh.PREDICTIONS_OWN), "ml_pa", signings.hitter_pa),
+            ("pitcher", mlp.load_predictions(path=mlp.PREDICTIONS_OWN), "ml_ip",
+             signings.pitcher_ip)):
+        season = int(preds["season"].max())
+        have = set(preds.loc[(preds["season"] == season) & preds[col].notna(), "mlbam_id"])
+        r = roster[(roster["season"] == season) & (roster["player_type"] == kind)]
+        missing = r[~r["mlbam_id"].isin(have)][["mlbam_id", "team_id"]] \
+            .drop_duplicates("mlbam_id")
+        if len(missing) and signings.model_path(kind).exists():
+            placed = predict(season, missing, roster, path).drop(columns="team_id")
+            preds = pd.concat([preds[~((preds["season"] == season)
+                                       & preds["mlbam_id"].isin(set(placed["mlbam_id"])))],
+                               placed.assign(season=season)], ignore_index=True)
+        out.append(preds)
+    return out[0], out[1]
+
+
 def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
-    batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; rates
+    batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; anyone
+    a roster move puts on a team gets learned playing time there (`placed_predictions`); rates
     for players on no roster (`off_roster_rates`); `impute`: players with no history from the
     Steamer and ZiPS mean (`impute_no_history`)."""
     from bucco.models import lineup_optimizer as lo
@@ -242,8 +275,9 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH):
                             "from marts.player_position_games").df()
         matchups = con.sql("select season, team_id, opponent_id, games "
                            "from marts.team_matchups").df()
-    batters = on_rosters(batter_projections(path=path), roster, "batter")
-    pitchers = on_rosters(pitcher_projections(path=path), roster, "pitcher")
+    bat_preds, pit_preds = placed_predictions(roster, path)
+    batters = on_rosters(batter_projections(bat_preds, path), roster, "batter")
+    pitchers = on_rosters(pitcher_projections(pit_preds, path), roster, "pitcher")
     if impute:
         batters, pitchers = impute_no_history(batters, pitchers, roster, path)
     return PlayerData(batters, pitchers, positions, source="learned", playing_time="optimized",
