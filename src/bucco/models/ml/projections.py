@@ -90,10 +90,11 @@ def batter_frame(preds: pd.DataFrame, ids: pd.DataFrame, pos: pd.DataFrame,
 
 
 def batter_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH,
-                       drs_weight: float = 0.0) -> pd.DataFrame:
+                       drs_weight: float | None = None) -> pd.DataFrame:
     """Every rostered hitter with a learned PA (season, mlbam_id, player_name, age, pa, off_runs,
     def_runs, fld_runs, bsr, war, has_position). `drs_weight`: share of non-catchers' fielding
-    taken from Defensive Runs Saved (marcel.apply_drs_blend; 0: none)."""
+    taken from Defensive Runs Saved (marcel.apply_drs_blend; None: the frontier's,
+    player_inputs.DRS_WEIGHT; 0: none)."""
     from bucco.models.ml import hitters as mlh
     from bucco.models.player_inputs import external_def_rates, statcast_fielding_rates
 
@@ -109,12 +110,14 @@ def batter_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH,
     return _with_drs(out, drs_weight, league, path)
 
 
-def _with_drs(batters: pd.DataFrame, weight: float, league: pd.DataFrame,
+def _with_drs(batters: pd.DataFrame, weight: float | None, league: pd.DataFrame,
               path=DUCKDB_PATH) -> pd.DataFrame:
-    """batters with `weight` of non-catchers' fielding from DRS (none when weight is 0)."""
+    """batters with `weight` of non-catchers' fielding from DRS (None: DRS_WEIGHT; 0: none)."""
+    from bucco.models.player_inputs import DRS_WEIGHT, drs_fielding_rates
+
+    weight = DRS_WEIGHT if weight is None else weight
     if not weight:
         return batters
-    from bucco.models.player_inputs import drs_fielding_rates
 
     return marcel.apply_drs_blend(batters, drs_fielding_rates(path), league, weight)
 
@@ -167,7 +170,7 @@ NOMINAL = {"batting": 600.0, "pitching": 180.0}     # playing time a rate is com
 
 
 def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH,
-                     drs_weight: float = 0.0) -> dict[str, pd.DataFrame]:
+                     drs_weight: float | None = None) -> dict[str, pd.DataFrame]:
     """PlayerData.rates: every player with a learned rate who is on no preseason roster (season,
     mlbam_id, rate: WAR per PA or inning, runs_rate: offense runs per PA or runs above average per
     inning), computed as for a rostered player at a nominal playing time. Players the learned
@@ -275,14 +278,14 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH
 
 
 def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
-                 drs_weight: float = 0.0):
+                 drs_weight: float | None = None):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
     batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; anyone
     a roster move puts on a team gets learned playing time there (`placed_predictions`); rates
     for players on no roster (`off_roster_rates`); `impute`: players with no history from the
     Steamer and ZiPS mean (`impute_no_history`); `drs_weight`: share of non-catchers' fielding
-    from Defensive Runs Saved (`batter_projections`)."""
+    from Defensive Runs Saved (`batter_projections`; None: the frontier's)."""
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
     from bucco.models.depth_chart_model import PlayerData
@@ -314,6 +317,6 @@ def make_ml_il_sim_model():
     before, with half of each non-catcher's from Defensive Runs Saved (player_inputs.DRS_WEIGHT;
     docs/R&D/fielding.md). From 2012."""
     from bucco.models.depth_chart_model import DepthChartModel
-    from bucco.models.player_inputs import DRS_WEIGHT, IL_SIMS
+    from bucco.models.player_inputs import IL_SIMS
 
-    return DepthChartModel(load_ml_data(IL_SIMS, drs_weight=DRS_WEIGHT), name="ml_il_sim")
+    return DepthChartModel(load_ml_data(IL_SIMS), name="ml_il_sim")
