@@ -70,8 +70,8 @@ of pitch types thrown 5%+ of the time. About 25 numbers, built in dbt.
 
 Every pitch type a pitcher threw in a season is one point: normalized speed, spin, horizontal
 break, induced vertical break, and its differences from the primary fastball (zero for that
-fastball). A Gaussian mixture with K components (K chosen by BIC, around 10-15) is fitted on all
-points, each weighted by its pitch count, with no pitch-type label. A pitcher-season becomes:
+fastball). A Gaussian mixture with K components (K chosen by BIC from 4-14) is fitted on the points
+(pitches thrown 5%+ by pitchers with 50+ PA), with no pitch-type label. A pitcher-season becomes:
 
 * **Mix**: usage-weighted soft membership over the K archetypes (sums to 1), so a sweeper sits
   wherever its speed and movement place it, whatever Savant called it;
@@ -79,9 +79,11 @@ points, each weighted by its pitch count, with no pitch-type label. A pitcher-se
   from its centre along speed and movement (faster or more movement than the archetype's typical
   pitch), missing where he throws none.
 
-The mixture uses only pitch physics, never outcomes. Fitting it once on all seasons lets the
-target-season pitch shapes inform the archetypes, a mild look-ahead; if the archetypes win, they
-are refit on 2015-2019 only and rescored to check that the gain survives.
+The mixture uses only pitch physics, never outcomes, and is refitted for every target season on
+the seasons before it (`arsenal.by_target`), so no target-season pitch shapes reach the
+archetypes. BIC picks smaller mixtures with fewer seasons (6 for 2016, 14 by the 2020s), so
+archetype numbers mean different things for different target seasons; each target season's
+model sees one mixture.
 
 ### 3. Learned stuff model (later, only if 1 or 2 pays off)
 
@@ -121,6 +123,31 @@ over 300) and by age, with bias. Then team wins (`ml_il_sim`) as a check.
 Adopted if the rate improves for the thin-history groups without hurting established
 pitchers, and the wins backtest does not get worse.
 
-## Results
+## Results (2026-12-02)
 
-(To come.)
+No gain; not adopted. Player-level holdout, 2016-2026 without 2020, same pitchers for every
+variant (`scripts/eval_pitcher_arsenal.py`):
+
+| Runs per 9 RMSE | frontier | + groups | + archetypes | + both |
+| --- | --- | --- | --- | --- |
+| all (4,648) | 0.786 | 0.785 | 0.789 | 0.786 |
+| 0 MLB IP in 4 seasons (517) | 0.937 | 0.938 | 0.937 | 0.938 |
+| 1-100 MLB IP (1,376) | 0.845 | 0.843 | 0.847 | 0.845 |
+| 101-300 (1,841) | 0.802 | 0.802 | 0.803 | 0.804 |
+| over 300 (914) | 0.672 | 0.668 | 0.676 | 0.668 |
+| 23 and younger (260) | 0.904 | 0.902 | 0.900 | 0.902 |
+
+| Innings | frontier | + groups | + archetypes | + both |
+| --- | --- | --- | --- | --- |
+| RMSE | 36.12 | 36.22 | 36.22 | 36.28 |
+| WAR-weighted | 0.469 | 0.471 | 0.470 | 0.472 |
+
+Every rate difference is 0.004 or less, the thin-history groups the test was aimed at do not
+move, and innings get slightly worse with each. Rate bias by group barely changes (23 and
+younger: -0.074 frontier, -0.064 to -0.070 with arsenal inputs). The team-wins check was skipped.
+
+The likely reason: mix and shape against the league say what a pitcher throws, not how well it
+plays, and his results plus fastball velocity already carry what matters, even with thin
+history. Representation 3 (a learned stuff model on pitch outcomes) is the remaining idea; it
+needs pitch-by-pitch data and was not started. The groups and archetype code stays available
+(`stuff=` in `pitchers.fit_and_save`), off by default.

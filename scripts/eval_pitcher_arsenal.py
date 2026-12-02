@@ -35,13 +35,20 @@ def run(name: str, refit: bool) -> tuple[pd.DataFrame, ...]:
     if refit or not all(f.exists() for f in files.values()):
         preds = pitchers.fit_and_save(out=None, stuff=VARIANTS[name])
         OUT.mkdir(parents=True, exist_ok=True)
-        preds[["season", "mlbam_id", "ml_runs9"]].dropna().to_parquet(files["rate"])
-        preds[["season", "mlbam_id", "ml_ip"]].dropna().to_parquet(files["innings"])
-        preds.attrs["rate"][KEEP].to_parquet(files["rate_rows"])
-        preds.attrs["rows"][KEEP].to_parquet(files["inn_rows"])
+        _save(preds[["season", "mlbam_id", "ml_runs9"]].dropna(), files["rate"])
+        _save(preds[["season", "mlbam_id", "ml_ip"]].dropna(), files["innings"])
+        _save(preds.attrs["rate"][KEEP], files["rate_rows"])
+        _save(preds.attrs["rows"][KEEP], files["inn_rows"])
     rate = pd.read_parquet(files["rate"]).rename(columns={"ml_runs9": "pred"})
     inn = pd.read_parquet(files["innings"]).rename(columns={"ml_ip": "pred"})
     return rate, inn, pd.read_parquet(files["rate_rows"]), pd.read_parquet(files["inn_rows"])
+
+
+def _save(df: pd.DataFrame, path) -> None:
+    """Parquet without .attrs (which hold DataFrames that parquet metadata cannot store)."""
+    df = df.copy()
+    df.attrs = {}
+    df.to_parquet(path)
 
 
 def groups(x: pd.DataFrame) -> pd.DataFrame:
