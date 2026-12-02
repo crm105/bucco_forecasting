@@ -10,6 +10,10 @@ before Statcast) and the same shrunk toward the league average (scs{R}_). marts.
 and marts.ml_pitcher_shrunk add each rate of the three seasons before weighted and shrunk toward
 the league average (s{R}{w}_), its reliability (rel{R}{w}) and playing-time baselines (pt_).
 This module loads them and names each model's inputs.
+
+Pitchers' arsenal inputs (docs/R&D/pitcher_embedding.md) are optional, by name in `stuff`:
+"groups" (marts.ml_arsenal_features: pitch-group usage and shape) and "archetypes"
+(bucco.models.ml.arsenal: the mix over learned pitch archetypes and their shape).
 """
 
 from __future__ import annotations
@@ -84,8 +88,32 @@ def history(kind: str) -> list[str]:
             + [f"y1h2_{c}" for c in half] + shrunk(kind) + statcast(kind))
 
 
-def load(kind: str, path=DUCKDB_PATH) -> pd.DataFrame:
-    """marts.ml_{kind}_features with its shrunk inputs and that type's Statcast inputs."""
+STUFF = ("groups", "archetypes")
+ARSENAL_GROUP_MEASURES = (
+    [f"{g}_{m}" for g in ("fb", "brk", "off") for m in ("use", "speed", "spin", "hb", "ivb")]
+    + [f"{g}_d{m}" for g in ("brk", "off") for m in ("speed", "hb", "ivb")]
+    + ["arm_angle", "n_types"])
+
+
+def stuff_features(stuff=()) -> list[str]:
+    """The arsenal inputs of each name in `stuff` (STUFF)."""
+    from bucco.models.ml import arsenal
+
+    unknown = set(stuff) - set(STUFF)
+    if unknown:
+        raise ValueError(f"unknown arsenal inputs {sorted(unknown)}; choose from {STUFF}")
+    out = []
+    if "groups" in stuff:
+        out += ["ar1_pa", "ar2_pa"] + [f"{p}_{c}" for p in ("ar1", "ar2", "aravg", "ard", "ars300")
+                                       for c in ARSENAL_GROUP_MEASURES]
+    if "archetypes" in stuff:
+        out += arsenal.feature_names()
+    return out
+
+
+def load(kind: str, path=DUCKDB_PATH, stuff=()) -> pd.DataFrame:
+    """marts.ml_{kind}_features with its shrunk inputs and that type's Statcast inputs, and for
+    pitchers the arsenal inputs named in `stuff`."""
     measures = statcast(kind)
     with duckdb.connect(str(path), read_only=True) as con:
         f = con.sql(f"select f.*, s.* exclude (season, mlbam_id) "
@@ -94,5 +122,24 @@ def load(kind: str, path=DUCKDB_PATH) -> pd.DataFrame:
         sc = con.execute(f"select season, mlbam_id, {', '.join(measures)} "
                          "from marts.ml_statcast_features where player_type = ?", [kind]).df()
     f = f.merge(sc, on=["season", "mlbam_id"], how="left")
+    if stuff:
+        f = f.merge(load_stuff(stuff, path), on=["season", "mlbam_id"], how="left")
     f["on_od_40"] = f["on_od_40"].astype(bool)
     return f
+
+
+def load_stuff(stuff, path=DUCKDB_PATH) -> pd.DataFrame:
+    """season, mlbam_id and the arsenal inputs named in `stuff`."""
+    from bucco.models.ml import arsenal
+
+    stuff_features(stuff)                       # checks the names
+    out = None
+    if "groups" in stuff:
+        cols = [c for c in stuff_features(("groups",))]
+        with duckdb.connect(str(path), read_only=True) as con:
+            out = con.sql(f"select season, mlbam_id, {', '.join(cols)} "
+                          "from marts.ml_arsenal_features").df()
+    if "archetypes" in stuff:
+        arch = arsenal.load(path)
+        out = arch if out is None else out.merge(arch, on=["season", "mlbam_id"], how="outer")
+    return out
