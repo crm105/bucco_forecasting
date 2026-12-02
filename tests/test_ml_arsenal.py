@@ -55,3 +55,22 @@ def test_stuff_names():
     assert "am_moved" in fx.stuff_features(("archetypes",))
     with pytest.raises(ValueError, match="unknown"):
         fx.stuff_features(("spin",))
+
+
+def test_by_target_uses_only_earlier_seasons(monkeypatch):
+    p = _pitches()
+    monkeypatch.setattr(arsenal, "load_pitches", lambda path=None: p)
+    seen = []
+    real = arsenal.fit_mixture
+
+    def spy(pitches, k=None, fit_seasons=None, seed=0):
+        seen.append(sorted(fit_seasons))
+        return real(pitches, k=2, fit_seasons=fit_seasons)
+
+    monkeypatch.setattr(arsenal, "fit_mixture", spy)
+    out = arsenal.by_target([2020, 2021, 2023])
+    assert seen == [[2020], [2020, 2021, 2022]]
+    assert out[2020].empty and set(arsenal.feature_names()) <= set(out[2020].columns)
+    assert out[2023]["season"].max() == 2023
+    f = out[2023].set_index(["season", "mlbam_id"])
+    assert f.loc[(2023, 0), "am_moved"] == pytest.approx(0.4, abs=0.02)

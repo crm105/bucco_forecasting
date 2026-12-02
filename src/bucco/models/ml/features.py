@@ -12,8 +12,9 @@ the league average (s{R}{w}_), its reliability (rel{R}{w}) and playing-time base
 This module loads them and names each model's inputs.
 
 Pitchers' arsenal inputs (docs/R&D/pitcher_embedding.md) are optional, by name in `stuff`:
-"groups" (marts.ml_arsenal_features: pitch-group usage and shape) and "archetypes"
-(bucco.models.ml.arsenal: the mix over learned pitch archetypes and their shape).
+"groups" (marts.ml_arsenal_features: pitch-group usage and shape, loaded here) and
+"archetypes" (bucco.models.ml.arsenal: the mix over learned pitch archetypes and their shape,
+fitted per target season and added by bucco.models.ml.pitchers).
 """
 
 from __future__ import annotations
@@ -122,24 +123,21 @@ def load(kind: str, path=DUCKDB_PATH, stuff=()) -> pd.DataFrame:
         sc = con.execute(f"select season, mlbam_id, {', '.join(measures)} "
                          "from marts.ml_statcast_features where player_type = ?", [kind]).df()
     f = f.merge(sc, on=["season", "mlbam_id"], how="left")
-    if stuff:
-        f = f.merge(load_stuff(stuff, path), on=["season", "mlbam_id"], how="left")
+    extra = load_stuff(stuff, path) if stuff else None
+    if extra is not None:
+        f = f.merge(extra, on=["season", "mlbam_id"], how="left")
     f["on_od_40"] = f["on_od_40"].astype(bool)
     return f
 
 
-def load_stuff(stuff, path=DUCKDB_PATH) -> pd.DataFrame:
-    """season, mlbam_id and the arsenal inputs named in `stuff`."""
-    from bucco.models.ml import arsenal
-
+def load_stuff(stuff, path=DUCKDB_PATH) -> pd.DataFrame | None:
+    """season, mlbam_id and the pitch-group inputs if "groups" is in `stuff`, else None.
+    Archetype inputs depend on the target season (a mixture fitted on the seasons before it),
+    so bucco.models.ml.pitchers adds them per target season (arsenal.by_target)."""
     stuff_features(stuff)                       # checks the names
-    out = None
-    if "groups" in stuff:
-        cols = [c for c in stuff_features(("groups",))]
-        with duckdb.connect(str(path), read_only=True) as con:
-            out = con.sql(f"select season, mlbam_id, {', '.join(cols)} "
-                          "from marts.ml_arsenal_features").df()
-    if "archetypes" in stuff:
-        arch = arsenal.load(path)
-        out = arch if out is None else out.merge(arch, on=["season", "mlbam_id"], how="outer")
-    return out
+    if "groups" not in stuff:
+        return None
+    cols = stuff_features(("groups",))
+    with duckdb.connect(str(path), read_only=True) as con:
+        return con.sql(f"select season, mlbam_id, {', '.join(cols)} "
+                       "from marts.ml_arsenal_features").df()

@@ -134,27 +134,51 @@ def innings_rows(rows: pd.DataFrame, runs9: pd.DataFrame) -> pd.DataFrame:
     return roster_context(rows)
 
 
+def _walk(train: pd.DataFrame, predict: pd.DataFrame, feats: list[str], targets,
+          centered: bool, models: dict, arch: dict[int, pd.DataFrame] | None) -> pd.DataFrame:
+    """walk_forward; with archetype inputs (`arch`: target season -> arsenal.by_target frame),
+    one target season at a time, its training and prediction rows given that season's
+    archetypes (fitted on the seasons before it)."""
+    if arch is None:
+        return walk_forward(train, predict, feats, targets, centered, models=models)
+    out = []
+    key = ["season", "mlbam_id"]
+    for t in targets:
+        a = arch[t]
+        tr = train[train["season"] < t].merge(a, on=key, how="left")
+        pr = predict[predict["season"] == t].merge(a, on=key, how="left")
+        out.append(walk_forward(tr, pr, feats, [t], centered, models=models))
+    return pd.concat(out, ignore_index=True)
+
+
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
                  stuff=()) -> pd.DataFrame:
     """Fit both models walk-forward (rate for every season from 2009, innings from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
     (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
     .attrs: "scores", "rows", "rate" and "models" (rate, innings: target season -> fitted
-    model). `stuff`: arsenal inputs to add (features.STUFF)."""
+    model). `stuff`: arsenal inputs to add (features.STUFF); archetypes are fitted per target
+    season (`_walk`)."""
     rate, inn = frames(path, marcel_inputs(path) if marcel else None, stuff)
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN["innings"], upcoming + 1) if t not in SHORTENED]
     targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
     rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] >= MIN_RATE_IP)
                       & rate["y"].notna()]
+    arch = None
+    if "archetypes" in stuff:
+        from bucco.models.ml import arsenal
+
+        log.info("Fitting arsenal archetypes for each target season")
+        arch = arsenal.by_target(rate_targets, path)
     log.info("Fitting pitcher rates")
     models = {"rate": {}, "innings": {}}
-    runs9 = walk_forward(rate_train, rate, features("rate", marcel, stuff), rate_targets, True,
-                         models=models["rate"])
+    runs9 = _walk(rate_train, rate, features("rate", marcel, stuff), rate_targets, True,
+                  models["rate"], arch)
     inn = innings_rows(inn, runs9)
     log.info("Fitting pitcher innings")
-    ip = walk_forward(inn[inn["y"].notna()], inn, features("innings", marcel, stuff), targets, False,
-                      models=models["innings"])
+    ip = _walk(inn[inn["y"].notna()], inn, features("innings", marcel, stuff), targets, False,
+               models["innings"], arch)
     ip["pred"] = ip["pred"].clip(lower=0.0)
     scored = rate[(rate["vol"] >= MIN_RATE_IP) & (rate["season"] >= FIRST_PREDICTED)]
     scores = {"rate": score(runs9, scored, centered=True,

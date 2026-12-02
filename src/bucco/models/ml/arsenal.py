@@ -2,9 +2,9 @@
 
 Every pitch type a pitcher threw in a season (intermediate.int__pitch_arsenal: speed, spin and
 arm-side and induced vertical break against that season's league, and the speed and break gaps
-from his primary fastball) is a point. A Gaussian mixture with ARCHETYPES components is fitted on
-those points, with no pitch-type label, so a pitch is placed by its physics whatever Savant called
-it. A pitcher-season becomes:
+from his primary fastball) is a point. A Gaussian mixture is fitted on those points, with no
+pitch-type label, so a pitch is placed by its physics whatever Savant called it; its size (up to
+MAX_ARCHETYPES) is chosen by BIC from K_GRID. A pitcher-season becomes:
 
 * mix_k: usage-weighted membership over the archetypes (sums to 1);
 * q{speed,ivb,hb}_k: how far his pitches in archetype k sit from its centre in speed, vertical
@@ -17,8 +17,11 @@ average over three seasons (amavg_, aqavg_), the change in the mix (amd_) and it
 (am_moved: half the summed absolute change, 0 the same arsenal, 1 a new one), and the mix shrunk
 toward the season's league mix by SHRINK_PA of PA weighted 5/4/3 (ams_).
 
-The mixture sees pitch physics only, never outcomes. Fitted on all seasons by default (a mild
-look-ahead: later seasons' pitch shapes shape the archetypes); `fit_seasons` restricts it.
+No look-ahead: the mixture sees pitch physics only, never outcomes, and `by_target` fits one
+mixture per target season on the seasons before it, so a target season's model (trained on the
+seasons before it) and its predictions describe every row with archetypes learned from earlier
+pitches only. Archetype numbers mean different things for different target seasons; each target
+season's model sees one mixture. Columns for archetypes a smaller mixture lacks are missing.
 """
 
 from __future__ import annotations
@@ -32,7 +35,8 @@ from bucco.config import DUCKDB_PATH
 
 POINT = ["z_speed", "z_spin", "z_hb", "z_ivb", "d_speed", "d_hb", "d_ivb"]
 QUALITY = {"speed": "z_speed", "ivb": "z_ivb", "hb": "z_hb"}
-ARCHETYPES = 14
+MAX_ARCHETYPES = 14
+K_GRID = (4, 6, 8, 10, 12, 14)
 MIN_USAGE = 0.05            # pitches the mixture is fitted on: thrown 5%+ ...
 MIN_PA = 50                 # ... by pitchers with 50+ PA against
 MIN_QUALITY_SHARE = 0.03    # usage x membership below which an archetype's shape is missing
@@ -43,16 +47,22 @@ SEED = 0
 def load_pitches(path=DUCKDB_PATH) -> pd.DataFrame:
     with duckdb.connect(str(path), read_only=True) as con:
         return con.sql("select season, mlbam_id, pa, pitch_type, usage, "
-                       + ", ".join(POINT) + " from intermediate.int__pitch_arsenal").df()
+                       + ", ".join(POINT) + " from intermediate.int__pitch_arsenal "
+                       "order by season, mlbam_id, pitch_type").df()   # fixed order: the
+    # mixture's initialization depends on row order
 
 
-def fit_mixture(pitches: pd.DataFrame, k: int = ARCHETYPES, fit_seasons=None,
+def fit_mixture(pitches: pd.DataFrame, k: int | None = None, fit_seasons=None,
                 seed: int = SEED) -> GaussianMixture:
+    """The mixture on `fit_seasons` (all by default) with k components, or the size in K_GRID
+    with the lowest BIC if k is None."""
     pts = pitches[(pitches["usage"] >= MIN_USAGE) & (pitches["pa"] >= MIN_PA)].dropna(subset=POINT)
     if fit_seasons is not None:
         pts = pts[pts["season"].isin(set(fit_seasons))]
-    return GaussianMixture(k, covariance_type="full", n_init=3, random_state=seed) \
-        .fit(pts[POINT].to_numpy())
+    x = pts[POINT].to_numpy()
+    fits = [GaussianMixture(n, covariance_type="full", n_init=5, random_state=seed).fit(x)
+            for n in ([k] if k else K_GRID)]
+    return min(fits, key=lambda g: g.bic(x))
 
 
 def season_lines(pitches: pd.DataFrame, gmm: GaussianMixture) -> pd.DataFrame:
@@ -81,8 +91,9 @@ def season_lines(pitches: pd.DataFrame, gmm: GaussianMixture) -> pd.DataFrame:
 
 def features(lines: pd.DataFrame) -> pd.DataFrame:
     """Inputs by target season (see the module docstring) from `season_lines`."""
-    mix = sorted(c for c in lines if c.startswith("mix_"))
-    qual = [c for c in lines if c.startswith("q")]
+    lines = lines.reindex(columns=["season", "mlbam_id", "pa", *_line_columns()])
+    mix = [f"mix_{j}" for j in range(MAX_ARCHETYPES)]
+    qual = [f"q{n}_{j}" for n in QUALITY for j in range(MAX_ARCHETYPES)]
     league = lines.groupby("season").apply(
         lambda g: pd.Series(np.average(g[mix], axis=0, weights=g["pa"]), index=mix),
         include_groups=False)
@@ -102,7 +113,8 @@ def features(lines: pd.DataFrame) -> pd.DataFrame:
         out[f"amavg_{c}"] = sum(lag[k][c].fillna(0.0) * pa[k] for k in (1, 2, 3)) \
             / tot.where(tot > 0)
         out[f"amd_{c}"] = lag[1][c] - lag[2][c]
-    out["am_moved"] = 0.5 * sum((lag[1][c] - lag[2][c]).abs() for c in mix)
+    change = pd.DataFrame({c: lag[1][c] - lag[2][c] for c in mix})
+    out["am_moved"] = 0.5 * change.abs().sum(axis=1, min_count=1)   # archetypes it has
     # shrunk toward the league mix of the latest season he has, 5/4/3 by PA
     ws = {1: 1.25, 2: 1.0, 3: 0.75}
     wpa = {k: ws[k] * pa[k] for k in (1, 2, 3)}
@@ -120,17 +132,33 @@ def features(lines: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([spine, pd.DataFrame(out)], axis=1)
 
 
-def feature_names(k: int = ARCHETYPES) -> list[str]:
+def _line_columns() -> list[str]:
+    return ([f"mix_{j}" for j in range(MAX_ARCHETYPES)]
+            + [f"q{n}_{j}" for n in QUALITY for j in range(MAX_ARCHETYPES)])
+
+
+def feature_names(k: int = MAX_ARCHETYPES) -> list[str]:
     mix = [f"mix_{j}" for j in range(k)]
     qual = [f"q{n}_{j}" for n in QUALITY for j in range(k)]
     return ([f"{p}_{c}" for p in ("am1", "am2", "amavg", "amd", "ams") for c in mix]
             + ["am_moved"] + [f"{p}_{c}" for p in ("aq1", "aqavg") for c in qual])
 
 
-def load(path=DUCKDB_PATH, k: int = ARCHETYPES, fit_seasons=None) -> pd.DataFrame:
-    """season (target), mlbam_id and `feature_names(k)`."""
+def by_target(targets, path=DUCKDB_PATH) -> dict[int, pd.DataFrame]:
+    """target season -> season, mlbam_id and `feature_names()` for every target season, from a
+    mixture fitted on the seasons before that target (empty before any arsenal season). Each
+    frame's .attrs["mixture"] is its mixture."""
     pitches = load_pitches(path)
-    gmm = fit_mixture(pitches, k, fit_seasons)
-    out = features(season_lines(pitches, gmm))
-    out.attrs["mixture"] = gmm
+    out = {}
+    for t in targets:
+        seasons = sorted(s for s in pitches["season"].unique() if s < t)
+        if not seasons:
+            out[t] = pd.DataFrame({"season": pd.Series(dtype="int64"),
+                                   "mlbam_id": pd.Series(dtype="int64"),
+                                   **{c: pd.Series(dtype="float64") for c in feature_names()}})
+            continue
+        gmm = fit_mixture(pitches, fit_seasons=seasons)
+        f = features(season_lines(pitches[pitches["season"] < t], gmm))
+        f.attrs["mixture"] = gmm
+        out[t] = f[f["season"] <= t]
     return out
