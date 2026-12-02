@@ -16,9 +16,10 @@
    playing time" and "perfect both" rows.
 
 Actual values are our own park-neutral approximations (marts.player_team_seasons): FIP-based
-pitching, offense plus positional adjustment for hitters, no measured fielding. A model projecting
-the same quantity (ours) has a home-field edge over Steamer or ZiPS, which project FanGraphs WAR;
-comparisons between versions of one model are fair. Rates are compared after removing each
+pitching, offense plus positional adjustment for hitters, and from 2016 measured fielding (the
+mean of Statcast fielding run value and Defensive Runs Saved; Statcast alone for catchers). A
+model projecting the same quantity (ours) has a home-field edge over Steamer or ZiPS, which
+project FanGraphs WAR; comparisons between versions of one model are fair. Rates are compared after removing each
 season's league mean (weighted by actual playing time), as are team totals; 2020 is left out.
 """
 

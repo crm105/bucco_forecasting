@@ -69,3 +69,8 @@ Wins, 2012–2026 without 2020 (420 team-seasons):
 
 Better in 12 of 14 seasons (worse in 2015 by 0.15 and 2024 by 0.04); t −2.7 on the seasons'
 RMSE differences. The earlier result replicates on the current frontier.
+
+Adopted 2026-12-08 into the frontier, `ml_il_sim_depth`. Actual WAR in `bucco evaluate`
+(`marts.player_team_seasons`) now measures fielding the same way from 2016: the mean of Statcast
+fielding run value and centered DRS for non-catchers, Statcast alone for catchers. This changes
+the player-level scores; wins are unaffected.
