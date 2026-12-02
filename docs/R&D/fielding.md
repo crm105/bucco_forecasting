@@ -150,5 +150,16 @@ without 2020:
 The hitter rate error is scored against actual WAR whose fielding is Statcast's only, so it
 counts any move away from Statcast as error. Adopted for `ml_il_sim` (2026-12-01).
 
-Open: catchers (needs a DRS source with framing); actual WAR in `bucco evaluate` still counts
-fielding from Statcast alone.
+Actual WAR in `bucco evaluate` (marts.player_team_seasons) now measures fielding the same way
+from 2016: the mean of Statcast fielding run value and centered DRS, Statcast alone for catchers
+(it correlates 0.91 with Statcast alone, sd 4.3 runs against 4.5). Scored against it, `ml_il_sim`
+with and without the DRS half (2012–2026 without 2020):
+
+| | Statcast fielding | Half DRS |
+| --- | --- | --- |
+| Hitter rate (WAR per 600) | 1.793 | **1.786** |
+| Hitter production (WAR) | 0.643 | **0.641** |
+| Team WAR error, batting | 6.24 | **6.16** |
+| Team WAR error, total | 8.71 | **8.64** |
+
+Open: catchers (needs a DRS source with framing).

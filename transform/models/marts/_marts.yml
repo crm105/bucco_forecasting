@@ -301,8 +301,8 @@ models:
     description: >
       What each player actually did for each team in a season, as batter and as pitcher: PA or
       innings, park-neutral WAR and the runs behind it, split between teams by games in the field
-      or innings pitched. From 2016 batters' WAR includes measured fielding (Statcast fielding
-      run value, framing included).
+      or innings pitched. From 2016 batters' WAR includes measured fielding: the mean of Statcast
+      fielding run value and Defensive Runs Saved, Statcast alone for catchers (framing).
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [season, mlbam_id, team_id, part]
@@ -313,8 +313,9 @@ models:
               values: ['batting', 'pitching']
       - name: fielding_runs
         description: >
-          Statcast fielding run value behind the batter's WAR, from 2016 (null before, and for
-          pitching rows).
+          Measured fielding runs behind the batter's WAR, from 2016: the mean of Statcast fielding
+          run value and centered Defensive Runs Saved, Statcast alone for catchers (null before,
+          with neither measure, and for pitching rows).
 
   - name: team_war_seasons
     description: >
