@@ -3,11 +3,12 @@
 Every player on an Opening Day 40-man roster from FIRST_SEASON gets:
 
 * hitters: PA and offense runs per 600 PA from the learned models (bucco.models.ml.hitters);
-  defense exactly as in marcel_staff_optimized (kept as it is for now): the positional adjustment
-  from his last three MLB seasons (weighted 5/4/3 by PA), replaced by the mean of Steamer's and
-  ZiPS's projected Def per PA where they have one, then our Statcast fielding where he has some
-  (marcel.apply_external_def, marcel.apply_fielding_rates); baserunning (shown only: offense
-  already includes it) his plain three-season average per 600 PA. WAR = (offense + defense +
+  defense: the positional adjustment from his last three MLB seasons (weighted 5/4/3 by PA),
+  replaced by the mean of Steamer's and ZiPS's projected Def per PA where they have one, then our
+  Statcast fielding where he has some (marcel.apply_external_def, marcel.apply_fielding_rates),
+  then, for non-catchers, half of that fielding replaced by his Defensive Runs Saved projection
+  (marcel.apply_drs_blend); baserunning (shown only: offense already includes it) his plain
+  three-season average per 600 PA. WAR = (offense + defense +
   replacement runs) / runs per win, at the league constants of the season before.
 * pitchers: innings and FIP-based runs above average per 9 from the learned models
   (bucco.models.ml.pitchers); start share his starts over games, the last three seasons weighted
@@ -309,18 +310,10 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
 
 def make_ml_il_sim_model():
     """Factory for the registry: `marcel_ml_il_sim` with no Marcel projection: the learned
-    models' playing time and rates fitted from history alone (bucco.models.ml), defense as
-    before. From 2012."""
-    from bucco.models.depth_chart_model import DepthChartModel
-    from bucco.models.player_inputs import IL_SIMS
-
-    return DepthChartModel(load_ml_data(IL_SIMS), name="ml_il_sim")
-
-
-def make_ml_il_sim_drs_model():
-    """Candidate: `ml_il_sim` with half of each non-catcher's fielding projection from Defensive
-    Runs Saved (player_inputs.DRS_WEIGHT)."""
+    models' playing time and rates fitted from history alone (bucco.models.ml); fielding as
+    before, with half of each non-catcher's from Defensive Runs Saved (player_inputs.DRS_WEIGHT;
+    docs/R&D/fielding.md). From 2012."""
     from bucco.models.depth_chart_model import DepthChartModel
     from bucco.models.player_inputs import DRS_WEIGHT, IL_SIMS
 
-    return DepthChartModel(load_ml_data(IL_SIMS, drs_weight=DRS_WEIGHT), name="ml_il_sim_drs")
+    return DepthChartModel(load_ml_data(IL_SIMS, drs_weight=DRS_WEIGHT), name="ml_il_sim")
