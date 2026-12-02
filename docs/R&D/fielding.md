@@ -77,3 +77,78 @@ calibrated; below 1 the projection overstates the differences between players.
 - **Fielding is mostly unpredictable, not mis-scaled.** Ours explains about 31% of non-catchers'
   next-season variance (RMSE 6.01 against 7.22 for zero). More accuracy would have to come from
   less noise in the inputs (a second measure such as DRS, or more seasons), not from rescaling.
+
+## Defensive Runs Saved as a second measure (2026-12-01)
+
+The calibration check left fielding mostly unpredictable rather than mis-scaled, so the way to
+improve it is less noise in the inputs. Sports Info Solutions' Defensive Runs Saved is charted
+from video, not tracked, so its errors are partly independent of Statcast's.
+
+### Data
+
+Baseball-Reference publishes the inputs of its WAR as one download (`bucco extract bref`;
+`stg_bref__fielding`). Its fielding runs are DRS from 2003 (Total Zone before), with MLBAM ids,
+by player, season and stint. Two quirks: league totals drift from zero in some seasons (2013:
+−220 runs), so DRS is centered on the league's runs per PA each season; and its catcher DRS has
+no framing (catchers' actual DRS spreads 2.4 runs per 600 PA against Statcast's 12.4).
+
+For hitters with 300+ PA, 2016–2026, DRS and Statcast fielding run value correlate 0.54 within a
+season (0.48–0.60 by season), with the same spread (sd about 6.7 runs).
+
+### Player level
+
+Non-catchers with a Statcast projection and 300+ PA, 2017–2026 (2,100 player-seasons), RMSE in
+fielding runs per 600 PA. DRS projected as our Statcast fielding is (3:2:1, centered, 1,500 PA of
+average added in):
+
+| Scored against | Statcast (production) | DRS alone | Half each |
+| --- | --- | --- | --- |
+| Average of actual Statcast and DRS | 6.07 | 6.21 | **5.77** |
+| Actual DRS | 7.77 | 7.25 | **7.21** |
+| Actual Statcast | **6.12** | 6.94 | 6.22 |
+
+Each measure favors its own projection, and even the average does not settle it: each system
+has persistent biases of its own (method, park, scorer) that carry from year to year, and a
+blend predicts both halves. Weights fitted on earlier seasons (2019–2026 targets) came out at
+about 0.46 Statcast and 0.47 DRS, with 1,000–2,000 PA of ballast: half each.
+
+### Against an outcome neither measure defines
+
+Each team's runs saved on balls in play: hits on balls in play against the league rate, 0.8 runs
+per hit turned into an out, pitchers' lines apportioned to teams by their share of the season.
+Projected team fielding is each non-catcher's projected rate times his PA with the team.
+
+| Team-seasons | Fielding | Correlation |
+| --- | --- | --- |
+| 2016–2026, same season (300) | Actual Statcast | 0.38 |
+| | Actual DRS | **0.54** |
+| 2017–2026, projected (270) | Statcast (production) | 0.17 |
+| | DRS alone | **0.26** |
+| | Half each | 0.23 |
+| 2012–2016, projected (150) | Borrowed Steamer/ZiPS (production then) | 0.20 |
+| | DRS alone | 0.23 |
+
+Half each beats production in 7 of 9 seasons; the gap (+0.07) has a 90% interval of +0.03 to
++0.12 (seasons resampled). Statcast's totals include arm and double-play runs, which this
+outcome cannot see, so it leans toward DRS somewhat.
+
+### Through the forecast
+
+Half of each non-catcher's fielding projection from DRS (`marcel.apply_drs_blend`,
+`player_inputs.DRS_WEIGHT`); catchers keep Statcast's, for the framing. On `ml_il_sim`, 2012–2026
+without 2020:
+
+| | Statcast fielding | Half DRS |
+| --- | --- | --- |
+| Wins RMSE | 9.36 | **9.30** (better in 11 of 14 seasons, t −2.3) |
+| Typical miss (wins) | 7.45 | **7.40** |
+| Team WAR error, batting | 6.10 | **6.04** |
+| Team WAR error, total | 8.57 | **8.51** |
+| Hitter rate (WAR per 600) | **1.79** | 1.80 |
+| Hitter playing time (PA; value-weighted WAR) | 80.75; 0.25 | **80.64; 0.24** |
+
+The hitter rate error is scored against actual WAR whose fielding is Statcast's only, so it
+counts any move away from Statcast as error. Adopted for `ml_il_sim` (2026-12-01).
+
+Open: catchers (needs a DRS source with framing); actual WAR in `bucco evaluate` still counts
+fielding from Statcast alone.
