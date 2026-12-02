@@ -15,6 +15,13 @@ Three CSV requests per season, from 2015 (the first Statcast season):
 Rates are percentages as Savant gives them (whiff_percent 25.3 means 25.3%). player_id is the
 MLBAM id. One file per season with batters and pitchers (player_type).
 
+Arsenals (`extract_arsenal`), from 2015: one custom-leaderboard request per season, every
+pitcher with a PA against: for each of ten pitch types (PITCH_TYPES: four-seam, sinker, cutter,
+slider, sweeper, slurve, curveball, changeup, splitter, knuckleball) its usage (percent of his
+pitches), average speed (mph), spin (rpm), horizontal break and induced vertical break (inches,
+as Savant gives them: horizontal from the catcher's view, so its sign depends on the hand), and
+arm angle (degrees, from 2020). A pitch type he did not throw is blank.
+
 Fielding (`extract_fielding`), from 2016 (the first season with fielding run value): each
 fielder's Statcast fielding run value in runs, total and by part (range, arm, double plays,
 receiving at first; for catchers framing, throwing and blocking), and the outs he was on the
@@ -25,6 +32,7 @@ leaderboard are added to framing, catching and total runs (framing_source "frami
 Saved files (rebuildable, so they live in the gitignored cache):
     data/cache/savant/players/season=<year>.parquet
     data/cache/savant/fielding/season=<year>.parquet
+    data/cache/savant/arsenal/season=<year>.parquet
 """
 
 from __future__ import annotations
@@ -43,6 +51,7 @@ log = logging.getLogger(__name__)
 SOURCE = "baseball_savant"
 PLAYERS_DIR = CACHE_DIR / "savant" / "players"
 FIELDING_DIR = CACHE_DIR / "savant" / "fielding"
+ARSENAL_DIR = CACHE_DIR / "savant" / "arsenal"
 FIRST_FIELDING_SEASON = 2016
 FIRST_FRV_FRAMING = 2018          # fielding run value includes framing from this season
 FRV_URL = "https://baseballsavant.mlb.com/leaderboard/fielding-run-value"
@@ -259,3 +268,101 @@ def extract_fielding(seasons: list[int] | None = None, refresh: bool = False) ->
         write_parquet(df, out)
         record_run(SOURCE, "savant_fielding", out, rows=len(df), season=season, url=FRV_URL)
         log.info("Saved %d Savant fielding rows for %d", len(df), season)
+
+
+# ---- arsenals --------------------------------------------------------------------------------
+PITCH_TYPES = ["ff", "si", "fc", "sl", "st", "sv", "cu", "ch", "fs", "kn"]
+PITCH_MEASURES = {"speed": "avg_speed", "spin": "avg_spin", "hbreak": "avg_break_x",
+                  "ivb": "avg_break_z_induced"}
+ARSENAL_PITCH = [f"{t}_usage" for t in PITCH_TYPES] + [
+    f"{t}_{m}" for t in PITCH_TYPES for m in PITCH_MEASURES]
+ARSENAL_COLUMNS = ["season", "mlbam_id", "pa", "arm_angle", *ARSENAL_PITCH, "fetched_at"]
+FIRST_ARM_ANGLE = 2020
+MIN_ARSENAL_PITCHERS = 400        # pitchers in a season (2020: about 700)
+MIN_USAGE_SHARE = 0.9             # of pitchers with 100+ PA against, the share with usages
+USAGE_TOTAL = (95.0, 101.0)       # their usages should add up to about 100 percent
+
+
+def arsenal_selections() -> list[str]:
+    return (["pa", "arm_angle"] + [f"n_{t}_formatted" for t in PITCH_TYPES]
+            + [f"{t}_{api}" for t in PITCH_TYPES for api in PITCH_MEASURES.values()])
+
+
+def parse_arsenal(text: str, season: int, fetched_at: str) -> pd.DataFrame:
+    """The arsenal CSV to our columns (ARSENAL_COLUMNS). A pitcher listed once per throwing
+    hand keeps one row, with no pitch value where the two disagree (as in `parse_custom`)."""
+    df = pd.read_csv(io.StringIO(text))
+    out = pd.DataFrame({"season": season, "mlbam_id": df["player_id"].astype("int64")})
+
+    def num(c: str) -> pd.Series:
+        return pd.to_numeric(df[c], errors="coerce") if c in df \
+            else pd.Series(float("nan"), index=df.index)
+
+    out["pa"] = num("pa")
+    out["arm_angle"] = num("arm_angle")
+    for t in PITCH_TYPES:
+        out[f"{t}_usage"] = num(f"n_{t}_formatted")
+        for ours, api in PITCH_MEASURES.items():
+            out[f"{t}_{ours}"] = num(f"{t}_{api}")
+    out["fetched_at"] = fetched_at
+    out = out.drop_duplicates(ignore_index=True)
+    vary = ["arm_angle", *ARSENAL_PITCH]
+    rest = [c for c in out.columns if c not in vary]
+    twice = out.duplicated(rest, keep=False)
+    if twice.any():
+        one = out[twice].groupby(rest, dropna=False, as_index=False)[vary].agg(
+            lambda v: v.iloc[0] if v.nunique(dropna=False) == 1 else float("nan"))
+        out = pd.concat([out[~twice], one[out.columns]], ignore_index=True)
+    return out[ARSENAL_COLUMNS]
+
+
+def fetch_arsenal(season: int) -> pd.DataFrame:
+    text = get_text(CUSTOM_URL, params={
+        "year": season, "type": "pitcher", "filter": "", "min": 1,
+        "selections": ",".join(arsenal_selections()), "chart": "false", "csv": "true"},
+        pause=2.0)
+    return parse_arsenal(text, season, utc_now_iso())
+
+
+def validate_arsenal(df: pd.DataFrame, season: int) -> None:
+    """Enough pitchers, nobody twice, usages for nearly every pitcher who faced 100 or more
+    batters and adding up to about 100 percent, and arm angles from FIRST_ARM_ANGLE."""
+    problems = []
+    if len(df) < MIN_ARSENAL_PITCHERS:
+        problems.append(f"only {len(df)} pitchers")
+    if df["mlbam_id"].duplicated().any():
+        problems.append("a pitcher appears twice")
+    busy = df[df["pa"] >= 100]
+    usage = busy[[f"{t}_usage" for t in PITCH_TYPES]]
+    has = usage.notna().any(axis=1)
+    if len(busy) and has.mean() < MIN_USAGE_SHARE:
+        problems.append(f"pitch usage for only {has.mean():.0%} of busy pitchers")
+    total = usage[has].sum(axis=1)
+    lo, hi = USAGE_TOTAL
+    if len(total) and ((total < lo) | (total > hi)).mean() > 0.05:
+        problems.append("pitch usages do not add up to 100 percent")
+    if season >= FIRST_ARM_ANGLE and len(busy) and busy["arm_angle"].notna().mean() < 0.9:
+        problems.append("arm angle missing")
+    if problems:
+        raise ValueError(f"Savant arsenals for {season} failed checks: " + "; ".join(problems))
+
+
+def extract_arsenal(seasons: list[int] | None = None, refresh: bool = False) -> None:
+    """Pitch arsenals for completed seasons from FIRST_SEASON, one file per season."""
+    if not SEASONS_PATH.exists():
+        extract_seasons()
+    available = [s for s in completed_seasons(pd.read_parquet(SEASONS_PATH))
+                 if s >= FIRST_SEASON]
+    for season in seasons if seasons else available:
+        if season not in available:
+            log.warning("Skipping %d: not a completed Statcast season", season)
+            continue
+        out = ARSENAL_DIR / f"season={season}.parquet"
+        if out.exists() and not refresh:
+            log.info("Skipping %d: already saved (use --refresh to fetch again)", season)
+            continue
+        df = fetch_arsenal(season)
+        validate_arsenal(df, season)
+        write_parquet(df, out)
+        record_run(SOURCE, "savant_arsenal", out, rows=len(df), season=season, url=CUSTOM_URL)
+        log.info("Saved %d Savant arsenal rows for %d", len(df), season)
