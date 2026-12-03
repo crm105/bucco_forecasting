@@ -181,7 +181,8 @@ def build(season: int) -> pd.DataFrame:
     seasons = [t for t in range(season - v1.WINDOW + 1, season + 1) if t >= v1.FIRST_SEASON]
     df = prepare(load(seasons))
     score = (df["season"] == season).to_numpy()
-    out = v1.pitcher_seasons(df[score], v1.grades(df, score, inputs=INPUTS, y=target(df)))
+    inputs = [c for c in INPUTS if df[c].notna().any()]     # arm angle, spin axis: 2020 on
+    out = v1.pitcher_seasons(df[score], v1.grades(df, score, inputs=inputs, y=target(df)))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out.to_parquet(OUT_DIR / f"season={season}.parquet")
     log.info("v2: graded %d pitchers for %d (fitted on %s)", len(out), season, seasons)
