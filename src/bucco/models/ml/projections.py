@@ -258,13 +258,15 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH
     return out[0], out[1]
 
 
-def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH):
+def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
+                 depth: bool = False):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
     batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; anyone
     a roster move puts on a team gets learned playing time there (`placed_predictions`); rates
     for players on no roster (`off_roster_rates`); `impute`: players with no history from the
-    Steamer and ZiPS mean (`impute_no_history`)."""
+    Steamer and ZiPS mean (`impute_no_history`); `depth`: each team's replacement-level
+    innings valued by its organization's projected depth (bucco.models.depth_credit)."""
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
     from bucco.models.depth_chart_model import PlayerData
@@ -282,12 +284,18 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH):
     pitchers = on_rosters(pitcher_projections(pit_preds, path), roster, "pitcher")
     if impute:
         batters, pitchers = impute_no_history(batters, pitchers, roster, path)
+    rates = off_roster_rates(roster, path)
+    credit = None
+    if depth:
+        from bucco.models import depth_credit
+
+        credit = depth_credit.credit(rates["pitching"], path)
     return PlayerData(batters, pitchers, positions, source="learned", playing_time="optimized",
                       matchups=matchups, pitcher_playing_time="optimized",
                       optimizer_options=_optimizer_options(True, lo.DH_AGE_CREDIT, None),
                       injury_sims=injury_sims, leverage=so.LEVERAGE,
                       injury_probs=injuries.load_predictions(injuries.PREDICTIONS_OWN),
-                      sim_cap=1.0, rates=off_roster_rates(roster, path))
+                      sim_cap=1.0, rates=rates, depth_credit=credit)
 
 
 def make_ml_il_sim_model():
@@ -298,3 +306,12 @@ def make_ml_il_sim_model():
     from bucco.models.player_inputs import IL_SIMS
 
     return DepthChartModel(load_ml_data(IL_SIMS), name="ml_il_sim")
+
+
+def make_ml_il_sim_depth_model():
+    """`ml_il_sim` with each team's replacement-level innings valued by its organization's
+    projected depth (bucco.models.depth_credit). From 2012."""
+    from bucco.models.depth_chart_model import DepthChartModel
+    from bucco.models.player_inputs import IL_SIMS
+
+    return DepthChartModel(load_ml_data(IL_SIMS, depth=True), name="ml_il_sim_depth")
