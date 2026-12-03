@@ -16,25 +16,28 @@ def pitch(**kw):
     return row | kw
 
 
-def test_prepare_mirrors_arm_side_and_measures_from_primary_fastball():
+def test_prepare_mirrors_arm_side_and_measures_against_the_season():
     raw = pd.DataFrame([
         pitch(), pitch(), pitch(pitch_type="SL", release_speed=85.0, pfx_x=0.2, pfx_z=0.1),
         pitch(pitcher=2, p_throws="L", pfx_x=0.5, release_pos_x=2.0),
         pitch(pitch_type="PO"),                                  # pitchout: dropped
+        pitch(game_year=2016, release_speed=99.0), pitch(game_year=2016, release_speed=91.0),
     ])
     df = pv.prepare(raw)
-    assert len(df) == 4
-    r = df[df["mlbam_id"] == 1]
-    assert r["hb"].iloc[0] == pytest.approx(6.0)                # arm side positive for R
-    assert df.loc[df["mlbam_id"] == 2, "hb"].iloc[0] == pytest.approx(6.0)   # and for L
-    assert df.loc[df["mlbam_id"] == 2, "rel_side"].iloc[0] == pytest.approx(2.0)
+    assert len(df) == 6
+    s15 = df[df["season"] == 2015]
+    assert s15["speed"].mean() == pytest.approx(0.0) and s15["speed"].std() == pytest.approx(1.0)
+    assert df.loc[df["season"] == 2016, "speed"].tolist() == pytest.approx([0.7071, -0.7071],
+                                                                           abs=1e-4)
+    r = s15[s15["mlbam_id"] == 1]
+    ff = r[r["pitch_type"] == "FF"].iloc[0]
+    assert s15.loc[s15["mlbam_id"] == 2, "hb"].iloc[0] == pytest.approx(ff["hb"])  # R = L
     sl = r[r["pitch_type"] == "SL"].iloc[0]
-    assert sl["d_speed"] == pytest.approx(-10.0)
-    assert sl["d_hb"] == pytest.approx(-2.4 - 6.0)
-    assert r.loc[r["pitch_type"] == "FF", "d_speed"].eq(0).all()
+    assert sl["d_speed"] == pytest.approx(sl["speed"] - ff["speed"]) and sl["d_speed"] < 0
+    assert sl["d_hb"] < 0 and r.loc[r["pitch_type"] == "FF", "d_speed"].eq(0).all()
     assert sl["group"] == "brk" and sl["rs"] == pytest.approx(0.05)
-    assert r["loc_side"].iloc[0] == pytest.approx(-0.5)         # LHB, plate_x +0.5: inside
-    assert r["loc_height"].iloc[0] == pytest.approx(0.5)
+    assert ff["loc_side"] == pytest.approx(-0.5)                # LHB, plate_x +0.5: inside
+    assert ff["loc_height"] == pytest.approx(0.5)
 
 
 def test_target_is_count_neutral_and_charges_batted_balls_their_bin_average():

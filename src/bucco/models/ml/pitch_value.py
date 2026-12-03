@@ -1,9 +1,10 @@
 """A homebrew pitch-value model, in the spirit of Pitching+ (docs/R&D/stuff_models.md).
 
 One joint model of a pitch's physics, location and count. Physics: speed, spin, arm-side and
-induced vertical movement (inches, mirrored so arm side is positive for both hands), release
-height, side and extension, its speed and movement minus the pitcher's primary fastball in that
-season, and whether the batter stands on the pitcher's side. Location: plate side mirrored by
+induced vertical movement (mirrored so arm side is positive for both hands), release height,
+side and extension, each as standard deviations from that season's league (NORMALIZED: the
+tracking system changed in 2017 and 2020); its speed and movement minus the pitcher's primary
+fastball in that season, on the same scale; and whether the batter stands on his side. Location: plate side mirrored by
 batter side (negative is inside) and height scaled to the batter's zone (0 bottom, 1 top).
 Count: balls and strikes. Never the outcome. Fitting them together lets location value depend
 on the pitch (a riding fastball up, a sinker down).
@@ -42,6 +43,7 @@ log = logging.getLogger(__name__)
 OUT_DIR = CACHE_DIR / "derived" / "pitch_value"
 PHYSICS = ["speed", "spin", "hb", "ivb", "rel_side", "rel_height", "extension",
            "d_speed", "d_hb", "d_ivb", "same_side"]
+NORMALIZED = ["speed", "spin", "hb", "ivb", "rel_side", "rel_height", "extension"]
 LOCATION = ["loc_side", "loc_height"]
 COUNT = ["balls", "strikes"]
 INPUTS = PHYSICS + LOCATION + COUNT
@@ -88,6 +90,11 @@ def prepare(raw: pd.DataFrame) -> pd.DataFrame:
         balls=df["balls"].astype(float), strikes=df["strikes"].astype(float),       # is -x
         group=df["pitch_type"].map(GROUPS).fillna("other"),
         rs=-df["delta_run_exp"])
+    # against the season's league (all its pitches): tracking changed from PITCHf/x to
+    # TrackMan (2017) and Hawk-Eye (2020), and a grading model spans three seasons
+    by_season = df.groupby("season")[NORMALIZED]
+    df[NORMALIZED] = ((df[NORMALIZED] - by_season.transform("mean"))
+                      / by_season.transform("std"))
     key = ["season", "mlbam_id"]
     fb = df[df["pitch_type"].isin(["FF", "SI", "FC"])]
     counts = fb.groupby(key + ["pitch_type"]).size().rename("n").reset_index()
