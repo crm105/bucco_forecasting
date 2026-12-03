@@ -63,6 +63,9 @@ def test_pitcher_seasons_per_100_pitches_with_stuff_and_location_parts():
     assert out.loc[1, "pv_brk_n"] == 1
     assert np.isnan(out.loc[1, "pv_off_rv100"])
     assert out.loc[2, "pv_location_rv100"] == pytest.approx(-1.0)
+    assert out.loc[1, "pv_fb_stuff_rv100"] == pytest.approx(0.0)
+    assert out.loc[1, "pv_fb_location_rv100"] == pytest.approx(2.0)
+    assert out.loc[2, "pv_off_stuff_rv100"] == pytest.approx(1.0)
 
 
 def test_league_locations_draw_within_group_and_count():
@@ -93,3 +96,19 @@ def test_features_lag_average_and_shrink_by_target_season():
     assert np.isnan(f.loc[(2019, 1), "pv1_rv100"]) and f.loc[(2019, 1), "pvavg_n"] == 500
     assert pv.feature_names(("pvst",)) == ["pv1_n", "pvavg_n", "pvst1_rv100", "pvstavg_rv100",
                                            "pvsts_rv100"]
+
+
+def test_group_features_shrink_by_the_group_own_pitches():
+    g = pd.DataFrame({"season": 2015, "mlbam_id": [1], "pv_n": [1000], "pv_rv100": [0.5],
+                      "pv_stuff_rv100": [0.5], "pv_location_rv100": [0.0],
+                      "pv_fb_n": [750], "pv_fb_rv100": [1.0], "pv_fb_stuff_rv100": [0.4],
+                      "pv_fb_location_rv100": [0.6], "pv_brk_n": [250],
+                      "pv_brk_rv100": [-1.0], "pv_brk_stuff_rv100": [-0.5],
+                      "pv_brk_location_rv100": [-0.5], "pv_off_n": [np.nan],
+                      "pv_off_rv100": [np.nan], "pv_off_stuff_rv100": [np.nan],
+                      "pv_off_location_rv100": [np.nan]})
+    r = pv.features(g).set_index(["season", "mlbam_id"]).loc[(2016, 1)]
+    assert r["pvfbs_rv100"] == pytest.approx(750 / (750 + pv.SHRINK_GROUP))
+    assert r["pvstbrks_rv100"] == pytest.approx(-0.5 * 250 / (250 + pv.SHRINK_GROUP))
+    assert np.isnan(r["pvoffs_rv100"]) and r["pvoffavg_n"] == 0
+    assert set(pv.feature_names(groups=True)) - set(r.index) == set()

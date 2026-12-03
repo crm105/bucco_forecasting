@@ -52,6 +52,9 @@ WINDOW = 3                  # seasons a grading model is fitted on, ending with 
 MAX_FIT_PITCHES = 750_000    # pitches each fold model is fitted on (a random sample)
 FIRST_SEASON = 2015
 SHRINK = 500                # pitches of league average added when shrinking
+PITCH_GROUPS = ("fb", "brk", "off")
+GROUP_PARTS = {"pv": "", "pvst": "stuff_", "pvloc": "location_"}   # input prefix: grade part
+SHRINK_GROUP = 250          # pitches of league average added for a pitch group's grade
 GRADE_COLUMNS = {"pv": "pv_rv100", "pvst": "pv_stuff_rv100", "pvloc": "pv_location_rv100"}
 GROUPS = {"FF": "fb", "SI": "fb", "FC": "fb", "SL": "brk", "ST": "brk", "SV": "brk",
           "CU": "brk", "KC": "brk", "CS": "brk", "KN": "brk", "CH": "off", "FS": "off",
@@ -180,11 +183,13 @@ def pitcher_seasons(df: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
     out = x.groupby(key).agg(pv_n=("pv", "size"), pv_rv100=("pv", "mean"),
                              pv_stuff_rv100=("st", "mean"))
     out["pv_location_rv100"] = out["pv_rv100"] - out["pv_stuff_rv100"]
-    by = x[x["group"] != "other"].pivot_table(index=key, columns="group", values="pv",
-                                              aggfunc=["mean", "size"])
-    for g in ("fb", "brk", "off"):
-        out[f"pv_{g}_rv100"] = by.get(("mean", g))
-        out[f"pv_{g}_n"] = by.get(("size", g))
+    by = (x[x["group"] != "other"].groupby(key + ["group"])
+          .agg(n=("pv", "size"), pv=("pv", "mean"), st=("st", "mean")).unstack("group"))
+    for g in PITCH_GROUPS:
+        out[f"pv_{g}_n"] = by.get(("n", g))
+        out[f"pv_{g}_rv100"] = by.get(("pv", g))
+        out[f"pv_{g}_stuff_rv100"] = by.get(("st", g))
+        out[f"pv_{g}_location_rv100"] = out[f"pv_{g}_rv100"] - out[f"pv_{g}_stuff_rv100"]
     return out.reset_index()
 
 
@@ -211,7 +216,10 @@ def features(grades_: pd.DataFrame) -> pd.DataFrame:
     """Inputs by target season from pitcher-season grades: for the joint value (pv), its stuff
     part (pvst) and its location part (pvloc), last season (1_), the pitch-weighted average
     of the last three (avg_), and that average shrunk toward 0 (league average) by SHRINK
-    pitches (s_); plus pitches graded last season and over three (pv1_n, pvavg_n)."""
+    pitches (s_); plus pitches graded last season and over three (pv1_n, pvavg_n). And for
+    each pitch group (fastball, breaking, offspeed) the three-season average of each part
+    shrunk by SHRINK_GROUP of its own pitches (pvfbs_, pvstbrks_, pvlocoffs_ ...) with its
+    pitch count (pvfbavg_n ...); missing if he threw none of that group."""
     key = ["season", "mlbam_id"]
     by = grades_.set_index(key)
     spine = pd.concat([grades_[key].assign(season=grades_["season"] + k) for k in (1, 2, 3)]
@@ -226,8 +234,22 @@ def features(grades_: pd.DataFrame) -> pd.DataFrame:
         out[f"{name}1_rv100"] = lag[1][col]
         out[f"{name}avg_rv100"] = num / tot.where(tot > 0)
         out[f"{name}s_rv100"] = (num / (tot + SHRINK)).where(tot > 0)
+    for g in PITCH_GROUPS:                     # by pitch group, shrunk by its own pitches
+        gn = {k: lag[k].get(f"pv_{g}_n", pd.Series(np.nan, index=spine.index)).fillna(0.0)
+              for k in (1, 2, 3)}
+        gtot = gn[1] + gn[2] + gn[3]
+        out[f"pv{g}avg_n"] = gtot
+        for name, part in GROUP_PARTS.items():
+            col = f"pv_{g}_{part}rv100"
+            num = sum(lag[k].get(col, pd.Series(np.nan, index=spine.index)).fillna(0.0) * gn[k]
+                      for k in (1, 2, 3))
+            out[f"{name}{g}s_rv100"] = (num / (gtot + SHRINK_GROUP)).where(gtot > 0)
     return pd.concat([spine, pd.DataFrame(out)], axis=1)
 
 
-def feature_names(parts=("pv", "pvst", "pvloc")) -> list[str]:
-    return ["pv1_n", "pvavg_n"] + [f"{p}{s}_rv100" for p in parts for s in ("1", "avg", "s")]
+def feature_names(parts=("pv", "pvst", "pvloc"), groups: bool = False) -> list[str]:
+    out = ["pv1_n", "pvavg_n"] + [f"{p}{s}_rv100" for p in parts for s in ("1", "avg", "s")]
+    if groups:
+        out += [f"pv{g}avg_n" for g in PITCH_GROUPS] + [
+            f"{p}{g}s_rv100" for p in GROUP_PARTS for g in PITCH_GROUPS]
+    return out

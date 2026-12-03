@@ -89,7 +89,7 @@ def history(kind: str) -> list[str]:
             + [f"y1h2_{c}" for c in half] + shrunk(kind) + statcast(kind))
 
 
-STUFF = ("groups", "archetypes", "pitch_value", "pv_stuff")
+STUFF = ("groups", "archetypes", "pitch_value", "pv_stuff", "pv_groups")
 ARSENAL_GROUP_MEASURES = (
     [f"{g}_{m}" for g in ("fb", "brk", "off") for m in ("use", "speed", "spin", "hb", "ivb")]
     + [f"{g}_d{m}" for g in ("brk", "off") for m in ("speed", "hb", "ivb")]
@@ -109,7 +109,9 @@ def stuff_features(stuff=()) -> list[str]:
                                        for c in ARSENAL_GROUP_MEASURES]
     if "archetypes" in stuff:
         out += arsenal.feature_names()
-    if "pitch_value" in stuff:
+    if "pv_groups" in stuff:
+        out += pitch_value.feature_names(groups=True)
+    elif "pitch_value" in stuff:
         out += pitch_value.feature_names()
     elif "pv_stuff" in stuff:
         out += pitch_value.feature_names(("pvst",))
@@ -136,7 +138,8 @@ def load(kind: str, path=DUCKDB_PATH, stuff=()) -> pd.DataFrame:
 
 def load_stuff(stuff, path=DUCKDB_PATH) -> pd.DataFrame | None:
     """season, mlbam_id and the pitch-group inputs ("groups") and pitch-value inputs
-    ("pitch_value", or "pv_stuff" for its stuff part only) named in `stuff`, else None.
+    ("pitch_value"; "pv_stuff" for its stuff part only; "pv_groups" adding grades by
+    pitch group) named in `stuff`, else None.
     Archetype inputs depend on the target season (a mixture fitted on the seasons before it),
     so bucco.models.ml.pitchers adds them per target season (arsenal.by_target)."""
     from bucco.models.ml import pitch_value
@@ -149,7 +152,7 @@ def load_stuff(stuff, path=DUCKDB_PATH) -> pd.DataFrame | None:
         with duckdb.connect(str(path), read_only=True) as con:
             parts.append(con.sql(f"select season, mlbam_id, {', '.join(cols)} "
                                  "from marts.ml_arsenal_features").df())
-    if {"pitch_value", "pv_stuff"} & set(stuff):     # grades never use later pitches
+    if {"pitch_value", "pv_stuff", "pv_groups"} & set(stuff):     # grades never use later pitches
         parts.append(pitch_value.features(pitch_value.load_grades()))
     if not parts:
         return None

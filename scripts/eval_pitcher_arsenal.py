@@ -24,7 +24,7 @@ from bucco.models.ml.core import SHORTENED
 OUT = CACHE_DIR / "derived" / "arsenal_experiment"
 VARIANTS = {"frontier": (), "groups": ("groups",), "archetypes": ("archetypes",),
             "both": ("groups", "archetypes"), "pitch_value": ("pitch_value",),
-            "pv_stuff": ("pv_stuff",)}
+            "pv_stuff": ("pv_stuff",), "pv_groups": ("pv_groups",)}
 FIRST = 2016
 KEEP = ["season", "mlbam_id", "y", "vol", "age", "y1_mlb_ip", "y2_mlb_ip", "y3_mlb_ip",
         "tot4_mlb_ip"]
