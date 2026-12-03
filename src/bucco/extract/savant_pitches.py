@@ -70,7 +70,7 @@ def fetch_season(season: int) -> pd.DataFrame:
         out = parts / f"{day}.parquet"
         if out.exists():
             continue
-        df = parse_day(get_text(SEARCH_URL, day_params(day), timeout=180, pause=1.0))
+        df = parse_day(get_text(SEARCH_URL, day_params(day), timeout=180, pause=3.0))
         if len(df) >= 25_000:
             raise RuntimeError(f"{day}: {len(df)} rows, at Savant's cap; split the request")
         write_parquet(df, out)
