@@ -143,15 +143,16 @@ def league_locations(df: pd.DataFrame, draws: int, seed: int = SEED) -> list[np.
 
 
 def grades(df: pd.DataFrame, score=None, draws: int = LOCATION_DRAWS,
-           max_fit: int = MAX_FIT_PITCHES) -> pd.DataFrame:
+           max_fit: int = MAX_FIT_PITCHES, inputs=None, y=None) -> pd.DataFrame:
     """Out-of-fold predicted runs saved (pitching) and its stuff part (the prediction averaged
     over league locations) for the pitches in `score` (a mask; all by default), folds grouped
     by pitcher: each fold's model is fitted on up to `max_fit` pitches (a random sample) of
-    the other pitchers in `df`."""
+    the other pitchers in `df`. `inputs` and the target `y` default to INPUTS and `target`."""
+    inputs = INPUTS if inputs is None else inputs
     score = np.ones(len(df), bool) if score is None else np.asarray(score)
-    y = target(df).to_numpy()
-    x = df[INPUTS].to_numpy()
-    cols = [INPUTS.index(c) for c in LOCATION]
+    y = (target(df) if y is None else y).to_numpy()
+    x = df[inputs].to_numpy()
+    cols = [inputs.index(c) for c in LOCATION]
     scored = np.flatnonzero(score)
     draws_ = league_locations(df.iloc[scored], draws)      # rows aligned with `scored`
     pos = np.full(len(df), -1)
@@ -206,9 +207,9 @@ def build(season: int) -> pd.DataFrame:
     return out
 
 
-def load_grades() -> pd.DataFrame:
-    """Every saved season of grades."""
-    return pd.concat([pd.read_parquet(f) for f in sorted(OUT_DIR.glob("season=*.parquet"))],
+def load_grades(out_dir=OUT_DIR) -> pd.DataFrame:
+    """Every saved season of grades (in `out_dir`)."""
+    return pd.concat([pd.read_parquet(f) for f in sorted(out_dir.glob("season=*.parquet"))],
                      ignore_index=True)
 
 

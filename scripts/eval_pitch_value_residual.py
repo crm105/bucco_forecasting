@@ -10,7 +10,7 @@ refitted), for the joint value and its stuff and location parts:
   pitchers and scored on the other half (200 random splits), overall and by prior MLB innings.
   Pitchers with under MIN_PITCHES graded pitches keep the frontier prediction.
 
-    uv run python scripts/eval_pitch_value_residual.py [--targets 2016 2017] [--input s]
+    uv run python scripts/eval_pitch_value_residual.py [--targets 2016 2017] [--input s] [--version 2]
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import pandas as pd
 
 from bucco.config import CACHE_DIR
 from bucco.models.ml import pitch_value as pv
+from bucco.models.ml import pitch_value_v2 as pv2
 from bucco.models.ml import pitchers
 
 EXPERIMENT = CACHE_DIR / "derived" / "arsenal_experiment"
@@ -74,9 +75,10 @@ def main() -> None:
     ap.add_argument("--targets", type=int, nargs="*", default=[2016, 2017])
     ap.add_argument("--input", default="s", choices=["1", "avg", "s"],
                     help="last season, three-season average, or shrunk average")
+    ap.add_argument("--version", type=int, default=1, choices=[1, 2])
     args = ap.parse_args()
     fmt = {"float_format": lambda v: f"{v:.3f}"}
-    grades = pv.load_grades()
+    grades = (pv2 if args.version == 2 else pv).load_grades()
     feats = pv.features(grades)
     cols = {n: f"{p}{args.input}_rv100" for n, p in
             {"pitching": "pv", "stuff part": "pvst", "location part": "pvloc"}.items()}
