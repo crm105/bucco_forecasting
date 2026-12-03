@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 PITCHES_DIR = CACHE_DIR / "savant" / "pitches"
 SEARCH_URL = "https://baseballsavant.mlb.com/statcast_search/csv"
-MIN_PITCHES = 600_000      # regular-season pitches in a full season (2015: about 705,000)
+MIN_GAMES = 850            # regular-season games with pitches (2,430 in a full season; 2020: 898)
 MIN_GAME_PITCHES = 200     # median pitches per game is about 290
 MAX_MISSING = 0.02         # share of pitches without speed or movement
 MAX_MISSING_SPIN = 0.15    # 2015 TrackMan misses about 8% of spin readings
@@ -82,8 +82,8 @@ def fetch_season(season: int) -> pd.DataFrame:
 
 def validate_season(df: pd.DataFrame, season: int) -> None:
     problems = []
-    if len(df) < MIN_PITCHES:
-        problems.append(f"{len(df)} pitches (expected {MIN_PITCHES}+)")
+    if df["game_pk"].nunique() < MIN_GAMES:
+        problems.append(f"{df['game_pk'].nunique()} games (expected {MIN_GAMES}+)")
     if (df["game_type"] != "R").any():
         problems.append("non-regular-season pitches")
     if df["game_year"].ne(season).any():

@@ -20,8 +20,9 @@ and for fastballs, breaking balls and offspeed pitches, with pitch counts; and, 
 model, its two parts: stuff (each pitch valued at locations the league threw that pitch group
 in that count, LOCATION_DRAWS draws averaged) and location (pitching minus stuff).
 
-No look-ahead when used as a feature for target season t: the model is fitted on seasons
-before t, and only those seasons' pitches are graded.
+No look-ahead: season s is graded by a model fitted on seasons s - 2 to s only (`build`),
+and the inputs for target season t (`features`) use the grades of seasons t - 3 to t - 1. A
+grade never uses a pitch thrown after its season.
 """
 
 from __future__ import annotations
@@ -45,6 +46,11 @@ LOCATION = ["loc_side", "loc_height"]
 COUNT = ["balls", "strikes"]
 INPUTS = PHYSICS + LOCATION + COUNT
 LOCATION_DRAWS = 8
+WINDOW = 3                  # seasons a grading model is fitted on, ending with the graded one
+MAX_FIT_PITCHES = 750_000    # pitches each fold model is fitted on (a random sample)
+FIRST_SEASON = 2015
+SHRINK = 500                # pitches of league average added when shrinking
+GRADE_COLUMNS = {"pv": "pv_rv100", "pvst": "pv_stuff_rv100", "pvloc": "pv_location_rv100"}
 GROUPS = {"FF": "fb", "SI": "fb", "FC": "fb", "SL": "brk", "ST": "brk", "SV": "brk",
           "CU": "brk", "KC": "brk", "CS": "brk", "KN": "brk", "CH": "off", "FS": "off",
           "FO": "off", "SC": "off"}
@@ -126,23 +132,35 @@ def league_locations(df: pd.DataFrame, draws: int, seed: int = SEED) -> list[np.
     return out
 
 
-def grades(df: pd.DataFrame, draws: int = LOCATION_DRAWS) -> pd.DataFrame:
-    """Out-of-fold predicted runs saved for every pitch (pitching), and its stuff part (the
-    prediction averaged over league locations), folds grouped by pitcher."""
-    y = target(df)
+def grades(df: pd.DataFrame, score=None, draws: int = LOCATION_DRAWS,
+           max_fit: int = MAX_FIT_PITCHES) -> pd.DataFrame:
+    """Out-of-fold predicted runs saved (pitching) and its stuff part (the prediction averaged
+    over league locations) for the pitches in `score` (a mask; all by default), folds grouped
+    by pitcher: each fold's model is fitted on up to `max_fit` pitches (a random sample) of
+    the other pitchers in `df`."""
+    score = np.ones(len(df), bool) if score is None else np.asarray(score)
+    y = target(df).to_numpy()
     x = df[INPUTS].to_numpy()
     cols = [INPUTS.index(c) for c in LOCATION]
-    draws_ = league_locations(df, draws)
-    out = pd.DataFrame(np.nan, index=df.index, columns=["pitching", "stuff"])
-    for k, (fit, score) in enumerate(GroupKFold(FOLDS).split(df, groups=df["mlbam_id"]), 1):
-        m = model().fit(x[fit], y.iloc[fit])
-        out.iloc[score, 0] = m.predict(x[score])
-        moved = x[score].copy()
-        total = np.zeros(len(score))
+    scored = np.flatnonzero(score)
+    draws_ = league_locations(df.iloc[scored], draws)      # rows aligned with `scored`
+    pos = np.full(len(df), -1)
+    pos[scored] = np.arange(len(scored))
+    out = pd.DataFrame(np.nan, index=df.index[scored], columns=["pitching", "stuff"])
+    rng = np.random.default_rng(SEED)
+    for k, (fit, test) in enumerate(GroupKFold(FOLDS).split(x, groups=df["mlbam_id"]), 1):
+        test = test[score[test]]
+        if len(fit) > max_fit:
+            fit = rng.choice(fit, max_fit, replace=False)
+        m = model().fit(x[fit], y[fit])
+        rows = pos[test]
+        out.iloc[rows, 0] = m.predict(x[test])
+        moved = x[test].copy()
+        total = np.zeros(len(test))
         for loc in draws_:
-            moved[:, cols] = loc[score]
+            moved[:, cols] = loc[rows]
             total += m.predict(moved)
-        out.iloc[score, 1] = total / len(draws_)
+        out.iloc[rows, 1] = total / len(draws_)
         log.info("fold %d of %d", k, FOLDS)
     return out
 
@@ -164,10 +182,45 @@ def pitcher_seasons(df: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
 
 
 def build(season: int) -> pd.DataFrame:
-    """Grades for one season's pitchers from a model fitted on that season (out of fold);
-    saved to OUT_DIR. Input for target season + 1 onward."""
-    df = prepare(load([season]))
-    out = pitcher_seasons(df, grades(df))
+    """Grades for one season's pitchers from a model fitted on that season and the WINDOW - 1
+    before it (out of fold by pitcher), saved to OUT_DIR: only pitches up to that season."""
+    seasons = [t for t in range(season - WINDOW + 1, season + 1) if t >= FIRST_SEASON]
+    df = prepare(load(seasons))
+    score = (df["season"] == season).to_numpy()
+    out = pitcher_seasons(df[score], grades(df, score))
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out.to_parquet(OUT_DIR / f"season={season}.parquet")
+    log.info("graded %d pitchers for %d (fitted on %s)", len(out), season, seasons)
     return out
+
+
+def load_grades() -> pd.DataFrame:
+    """Every saved season of grades."""
+    return pd.concat([pd.read_parquet(f) for f in sorted(OUT_DIR.glob("season=*.parquet"))],
+                     ignore_index=True)
+
+
+def features(grades_: pd.DataFrame) -> pd.DataFrame:
+    """Inputs by target season from pitcher-season grades: for the joint value (pv), its stuff
+    part (pvst) and its location part (pvloc), last season (1_), the pitch-weighted average
+    of the last three (avg_), and that average shrunk toward 0 (league average) by SHRINK
+    pitches (s_); plus pitches graded last season and over three (pv1_n, pvavg_n)."""
+    key = ["season", "mlbam_id"]
+    by = grades_.set_index(key)
+    spine = pd.concat([grades_[key].assign(season=grades_["season"] + k) for k in (1, 2, 3)]
+                      ).drop_duplicates().reset_index(drop=True)
+    lag = {k: by.reindex(pd.MultiIndex.from_arrays([spine["season"] - k, spine["mlbam_id"]]))
+           .reset_index(drop=True) for k in (1, 2, 3)}
+    n = {k: lag[k]["pv_n"].fillna(0.0) for k in (1, 2, 3)}
+    tot = n[1] + n[2] + n[3]
+    out = {"pv1_n": lag[1]["pv_n"], "pvavg_n": tot}
+    for name, col in GRADE_COLUMNS.items():
+        num = sum(lag[k][col].fillna(0.0) * n[k] for k in (1, 2, 3))
+        out[f"{name}1_rv100"] = lag[1][col]
+        out[f"{name}avg_rv100"] = num / tot.where(tot > 0)
+        out[f"{name}s_rv100"] = (num / (tot + SHRINK)).where(tot > 0)
+    return pd.concat([spine, pd.DataFrame(out)], axis=1)
+
+
+def feature_names(parts=("pv", "pvst", "pvloc")) -> list[str]:
+    return ["pv1_n", "pvavg_n"] + [f"{p}{s}_rv100" for p in parts for s in ("1", "avg", "s")]

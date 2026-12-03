@@ -75,3 +75,18 @@ def test_parse_day_strips_bom_and_keeps_numbers_numeric():
     df = savant_pitches.parse_day(text)
     assert list(df.columns) == ["pitch_type", "release_speed", "description"]
     assert df["release_speed"].dtype == float and df["pitch_type"].iloc[1] == "SL"
+
+
+def test_features_lag_average_and_shrink_by_target_season():
+    g = pd.DataFrame({"season": [2015, 2016], "mlbam_id": 1, "pv_n": [1000, 500],
+                      "pv_rv100": [1.0, -0.5], "pv_stuff_rv100": [0.5, 0.5],
+                      "pv_location_rv100": [0.5, -1.0]})
+    f = pv.features(g).set_index(["season", "mlbam_id"])
+    r = f.loc[(2017, 1)]
+    assert r["pv1_rv100"] == pytest.approx(-0.5) and r["pv1_n"] == 500
+    assert r["pvavg_rv100"] == pytest.approx((1000 - 250) / 1500)
+    assert r["pvs_rv100"] == pytest.approx((1000 - 250) / 2000)
+    assert f.loc[(2016, 1), "pvst1_rv100"] == pytest.approx(0.5)     # 2016 sees 2015 only
+    assert np.isnan(f.loc[(2019, 1), "pv1_rv100"]) and f.loc[(2019, 1), "pvavg_n"] == 500
+    assert pv.feature_names(("pvst",)) == ["pv1_n", "pvavg_n", "pvst1_rv100", "pvstavg_rv100",
+                                           "pvsts_rv100"]
