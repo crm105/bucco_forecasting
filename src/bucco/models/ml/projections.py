@@ -152,7 +152,8 @@ def pitcher_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH) -> 
 NOMINAL = {"batting": 600.0, "pitching": 180.0}     # playing time a rate is computed at
 
 
-def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH) -> dict[str, pd.DataFrame]:
+def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=None
+                     ) -> dict[str, pd.DataFrame]:
     """PlayerData.rates: every player with a learned rate who is on no preseason roster (season,
     mlbam_id, rate: WAR per PA or inning, runs_rate: offense runs per PA or runs above average per
     inning), computed as for a rostered player at a nominal playing time. Players the learned
@@ -180,7 +181,8 @@ def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH) -> dict[str, pd.Dat
     b = batter_frame(off_b, bids, positional_rates(path), league)
     b = marcel.apply_external_def(b, external_def_rates(path=path), league)
     b = marcel.apply_fielding_rates(b, statcast_fielding_rates(path), league)
-    off_p = off(mlp.load_rate_all().dropna(subset=["ml_runs9"]), "pitcher") \
+    off_p = off(mlp.load_rate_all(pitcher_preds or mlp.PREDICTIONS_OWN)
+                .dropna(subset=["ml_runs9"]), "pitcher") \
         .assign(ml_ip=NOMINAL["pitching"])
     p = pitcher_frame(off_p, pids, league)
     return {"batting": pd.DataFrame({"season": b["season"], "mlbam_id": b["mlbam_id"],
@@ -230,7 +232,7 @@ def impute_no_history(batters: pd.DataFrame, pitchers: pd.DataFrame, roster: pd.
             pd.concat([p, p_left[p_left["_f"].isna()].drop(columns="_f")], ignore_index=True))
 
 
-def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH
+def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=None
                        ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """The saved learned predictions (hitters, pitchers), plus learned playing time for anyone on
     `roster` in the upcoming season the saved ones leave out, such as a player put on a team by
@@ -242,7 +244,7 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH
     out = []
     for kind, preds, col, predict in (
             ("batter", mlh.load_predictions(mlh.PREDICTIONS_OWN), "ml_pa", signings.hitter_pa),
-            ("pitcher", mlp.load_predictions(path=mlp.PREDICTIONS_OWN), "ml_ip",
+            ("pitcher", mlp.load_predictions(path=pitcher_preds or mlp.PREDICTIONS_OWN), "ml_ip",
              signings.pitcher_ip)):
         season = int(preds["season"].max())
         have = set(preds.loc[(preds["season"] == season) & preds[col].notna(), "mlbam_id"])
@@ -259,14 +261,16 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH
 
 
 def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
-                 depth: bool = False):
+                 depth: bool = False, pitcher_preds=None):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
     batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; anyone
     a roster move puts on a team gets learned playing time there (`placed_predictions`); rates
     for players on no roster (`off_roster_rates`); `impute`: players with no history from the
     Steamer and ZiPS mean (`impute_no_history`); `depth`: each team's replacement-level
-    innings valued by its organization's projected depth (bucco.models.depth_credit)."""
+    innings valued by its organization's projected depth (bucco.models.depth_credit);
+    `pitcher_preds`: another saved pitcher fit (a `pitchers.fit_and_save` output path, with its
+    _rate_all file) in place of the production one, for experiments."""
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
     from bucco.models.depth_chart_model import PlayerData
@@ -279,12 +283,12 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
                             "from marts.player_position_games").df()
         matchups = con.sql("select season, team_id, opponent_id, games "
                            "from marts.team_matchups").df()
-    bat_preds, pit_preds = placed_predictions(roster, path)
+    bat_preds, pit_preds = placed_predictions(roster, path, pitcher_preds)
     batters = on_rosters(batter_projections(bat_preds, path), roster, "batter")
     pitchers = on_rosters(pitcher_projections(pit_preds, path), roster, "pitcher")
     if impute:
         batters, pitchers = impute_no_history(batters, pitchers, roster, path)
-    rates = off_roster_rates(roster, path)
+    rates = off_roster_rates(roster, path, pitcher_preds)
     credit = None
     if depth:
         from bucco.models import depth_credit
