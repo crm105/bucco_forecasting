@@ -40,3 +40,14 @@ def test_team_move_codes():
 def test_staff_groups_are_extra_inputs():
     assert pitchers.extra_names(("org_error", "staff")) == ["org_err9", "team_move", "staff9"]
     assert pitchers.features("rate", extra=("staff",))[-2:] == ["staff9", "team_move"]
+
+
+def test_staff_rate_named_column_and_staff_ip_group():
+    od = pd.DataFrame({"season": 2022, "mlbam_id": [1, 2], "od_team_id": 5, "on_od_40": True,
+                       "w": [0.0, 60.0]})
+    pred = pd.DataFrame({"season": 2022, "mlbam_id": [1, 2], "ml_runs9": [1.0, -1.0]})
+    s = staff.staff_rate(od, pred, "staff_ip9").set_index("mlbam_id")["staff_ip9"]
+    assert pd.isna(s[2])                               # only teammate has no projected innings
+    assert s[1] == pytest.approx(0.0)                  # -1, centered on the season's one value
+    assert pitchers.extra_names(("org_error", "staff_ip")) == ["org_err9", "team_move",
+                                                               "staff_ip9"]

@@ -12,11 +12,14 @@ season t, from his Opening Day team (od_team_id):
 * staff9 ("staff"): his teammates' projected rate in t, the other pitchers on the team's Opening
   Day 40-man roster weighted by their MLB innings over the three previous seasons, centered by
   season;
-* team_move (both): 0 if his main team in t-1 (most innings; 2020 counts here) is his Opening
+* staff_ip9 ("staff_ip"): the same with teammates weighted by their projected innings in t (the
+  frontier innings model) instead of past MLB innings: rookies who will pitch count, injured
+  veterans less (actual-innings teammates carry the error signal, staff9 only part of it);
+* team_move (all): 0 if his main team in t-1 (most innings; 2020 counts here) is his Opening
   Day team, 1 if another MLB team, 2 if he threw no MLB innings in t-1.
 
 Projections are a frozen first stage: the frontier rate model's out-of-sample predictions
-(pitchers.load_rate_all), copied to FIRST_STAGE once, so refitting the rate model with these
+(pitchers.load_rate_all) and innings, copied to FIRST_STAGE and FIRST_STAGE_IP once, so refitting the rate model with these
 inputs never changes them. Missing for pitchers without an Opening Day team. No look-ahead:
 preseason rosters, predictions made before each season and outcomes of earlier seasons only.
 """
@@ -30,7 +33,9 @@ import pandas as pd
 from bucco.config import CACHE_DIR, DUCKDB_PATH
 
 FIRST_STAGE = CACHE_DIR / "derived" / "staff_first_stage.parquet"
-GROUPS = {"org_error": ["org_err9", "team_move"], "staff": ["staff9", "team_move"]}
+FIRST_STAGE_IP = CACHE_DIR / "derived" / "staff_first_stage_ip.parquet"
+GROUPS = {"org_error": ["org_err9", "team_move"], "staff": ["staff9", "team_move"],
+          "staff_ip": ["staff_ip9", "team_move"]}
 SKIPPED = {2020}
 
 
@@ -60,6 +65,17 @@ def first_stage() -> pd.DataFrame:
     return pd.read_parquet(FIRST_STAGE)
 
 
+def first_stage_ip() -> pd.DataFrame:
+    """season, mlbam_id, ml_ip: the frozen frontier innings predictions (rostered pitchers)."""
+    if not FIRST_STAGE_IP.exists():
+        from bucco.models.ml import pitchers
+
+        FIRST_STAGE_IP.parent.mkdir(parents=True, exist_ok=True)
+        (pitchers.load_predictions(path=pitchers.PREDICTIONS_OWN)
+         [["season", "mlbam_id", "ml_ip"]].dropna().to_parquet(FIRST_STAGE_IP))
+    return pd.read_parquet(FIRST_STAGE_IP)
+
+
 def org_error(pitched: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
     """season (the next one), team_id, org_err9. pitched: season, team_id, mlbam_id, ip, runs
     (actual, runs above average); pred: season, mlbam_id, ml_runs9."""
@@ -73,8 +89,9 @@ def org_error(pitched: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
     return t.assign(season=t["season"].map(nxt))[["season", "team_id", "org_err9"]]
 
 
-def staff_rate(od: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
-    """season, mlbam_id, staff9. od: season, mlbam_id, od_team_id, on_od_40, w (weight)."""
+def staff_rate(od: pd.DataFrame, pred: pd.DataFrame, name: str = "staff9") -> pd.DataFrame:
+    """season, mlbam_id, `name`: teammates' weighted projected rate, centered by season.
+    od: season, mlbam_id, od_team_id, on_od_40, w (weight)."""
     r = od[od["on_od_40"].astype(bool) & od["od_team_id"].notna()].merge(
         pred, on=["season", "mlbam_id"])
     r = r[r["ml_runs9"].notna()].copy()
@@ -82,9 +99,9 @@ def staff_rate(od: pd.DataFrame, pred: pd.DataFrame) -> pd.DataFrame:
     key = ["season", "od_team_id"]
     sw, swr = r.groupby(key)["w"].transform("sum"), r.groupby(key)["wr"].transform("sum")
     rest = sw - r["w"]
-    r["staff9"] = ((swr - r["wr"]) / rest).where(rest > 0)
-    r["staff9"] -= r.groupby("season")["staff9"].transform("mean")
-    return r[["season", "mlbam_id", "staff9"]]
+    r[name] = ((swr - r["wr"]) / rest).where(rest > 0)
+    r[name] -= r.groupby("season")[name].transform("mean")
+    return r[["season", "mlbam_id", name]]
 
 
 def team_move(od: pd.DataFrame, pitched: pd.DataFrame) -> pd.DataFrame:
@@ -117,4 +134,9 @@ def features(groups=tuple(GROUPS), path=DUCKDB_PATH) -> pd.DataFrame:
                         how="left")
     if "staff" in groups:
         out = out.merge(staff_rate(od, pred), on=["season", "mlbam_id"], how="left")
+    if "staff_ip" in groups:
+        ip = od.drop(columns="w").merge(first_stage_ip().rename(columns={"ml_ip": "w"}),
+                                        on=["season", "mlbam_id"])
+        out = out.merge(staff_rate(ip, pred, "staff_ip9"), on=["season", "mlbam_id"],
+                        how="left")
     return out[["season", "mlbam_id", *names(groups)]]

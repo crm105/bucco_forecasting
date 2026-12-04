@@ -57,12 +57,12 @@ RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-EXTRA = ("framing", "org_error", "staff")        # optional inputs for experiments
+EXTRA = ("framing", "org_error", "staff", "staff_ip")  # optional inputs for experiments
 
 
 def extra_names(extra=()) -> list[str]:
     """The inputs of the optional groups in `extra` (EXTRA): "framing", catcher framing
-    (bucco.models.ml.framing); "org_error" and "staff", staff context (bucco.models.ml.staff)."""
+    (bucco.models.ml.framing); "org_error", "staff" and "staff_ip", staff context (bucco.models.ml.staff)."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")

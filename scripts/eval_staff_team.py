@@ -36,7 +36,7 @@ def centered(s: pd.Series, season: pd.Series) -> pd.Series:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--variants", nargs="*", default=["frontier", "org_error", "staff",
-                                                      "org_staff"])
+                                                      "org_staff", "org_staff_ip"])
     args = ap.parse_args()
     with duckdb.connect(str(DUCKDB_PATH), read_only=True) as con:
         act = con.sql("select season, team_id, mlbam_id, playing_time as ip, runs "
