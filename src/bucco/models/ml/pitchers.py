@@ -57,7 +57,7 @@ RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-EXTRA = ("framing", "org_error", "staff", "staff_ip")  # optional inputs for experiments
+EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form")  # optional, for experiments
 # the optional inputs in the production fit: staff context, adopted 2026-12-04 (team pitching
 # WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins tied; docs/R&D/staff_effect.md)
 PRODUCTION_EXTRA = ("org_error", "staff_ip")
@@ -65,13 +65,15 @@ PRODUCTION_EXTRA = ("org_error", "staff_ip")
 
 def extra_names(extra=()) -> list[str]:
     """The inputs of the optional groups in `extra` (EXTRA): "framing", catcher framing
-    (bucco.models.ml.framing); "org_error", "staff" and "staff_ip", staff context (bucco.models.ml.staff)."""
+    (bucco.models.ml.framing); "org_error", "staff" and "staff_ip", staff context
+    (bucco.models.ml.staff); "recent_form", late-season stuff (bucco.models.ml.recent_form)."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
-    from bucco.models.ml import framing, staff
+    from bucco.models.ml import framing, recent_form, staff
 
     out = list(framing.FEATURES) if "framing" in extra else []
+    out += list(recent_form.FEATURES) if "recent_form" in extra else []
     return out + staff.names([g for g in extra if g in staff.GROUPS])
 
 
@@ -79,11 +81,13 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
     """season, mlbam_id and `extra_names(extra)`, or None."""
     if not extra_names(extra):
         return None
-    from bucco.models.ml import framing, staff
+    from bucco.models.ml import framing, recent_form, staff
 
     frames = []
     if "framing" in extra:
         frames.append(framing.features())
+    if "recent_form" in extra:
+        frames.append(recent_form.features())
     groups = [g for g in extra if g in staff.GROUPS]
     if groups:
         frames.append(staff.features(groups))
