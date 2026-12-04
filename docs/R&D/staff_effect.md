@@ -71,3 +71,81 @@ Status: open research question, worth a deeper study outside the forecast. The f
    their team's pitching quality.
 
 The work needs data we don't have: coaching staff histories and in-season transaction dates.
+
+## Planned study: primary-catcher injuries (difference-in-differences)
+
+The question is whether part of the staff effect is the catcher. When a team's main catcher goes
+on the injured list mid-season, his staff loses him and nothing else changes. Do that staff's
+pitchers do worse than their own pre-injury level, relative to other staffs over the same dates?
+
+**Data on hand.**
+- Pitch-level Statcast, 2015–26 less 2020 (`data/cache/savant/pitches/`): every pitch has the
+  catcher (`fielder_2`), pitcher, game, date, location, count, call and run value.
+- Injured-list transactions with effective dates (`staging.stg_mlb__il_transactions`).
+  `list_days` is the list type (7, 10 or 60), not the actual absence.
+- Scale: 96 injured-list placements between May and August of a team's primary catcher (most
+  pitches caught that season; he catches 56% of the team's pitches on average).
+
+**Events.** Each event is a team-season whose primary catcher goes on the injured list between
+May 1 and August 31.
+- Measure his actual absence from the pitch data: from his last pitch caught before the
+  placement to his first after. Keep absences of 14+ days.
+- Require at least 30 days with him as the main catcher before the injury (he caught 60%+ of the
+  team's pitches in that window).
+- Drop events where the team also changed its pitching coach or traded a top-3 catcher in that
+  window, when we can tell.
+
+**Design: stacked difference-in-differences** (one stack per event, to avoid the
+staggered-timing bias of two-way fixed effects).
+- *Treated:* pitchers on the event team who threw in both windows.
+  - Pre: the 30 days before the injury.
+  - Post: the absence, capped at 30 days.
+- *Controls:* pitchers on teams whose primary catcher caught throughout both windows, over the
+  same calendar dates. Their change absorbs the season's trends: weather, fatigue, the league
+  run environment.
+- *Unit and weights:* pitcher × window, weighted by batters faced, with pitcher × event fixed
+  effects and window × event fixed effects.
+- *Errors:* clustered by team-season.
+- *Estimate:* the treated × post coefficient.
+- *Event-study version:* weekly leads and lags, −4 to +4 weeks, to check the pre-trends are
+  parallel.
+- *Reversal:* when the catcher returns, the effect should undo itself (an on-off-on design).
+
+**Outcomes** (per batter faced or per pitch, park handled by the comparison):
+- Run value per pitch (`delta_pitcher_run_exp`).
+- K−BB%.
+- xwOBA allowed.
+- *Mechanism split:*
+  - Framing: called-strike rate on taken pitches, given location and count.
+  - Pitch selection: pitch mix and zone rate against the pitcher's own baseline.
+  - Contact quality: xwOBA on contact.
+
+  If the effect survives with framing held fixed, that points to game-calling, preparation or
+  rapport rather than receiving.
+
+**Variation in dose.**
+- How much better the regular catcher's framing is than his replacement's (prior-season framing
+  runs).
+- How long the pitcher had worked with the regular catcher (shared pitches the season before).
+- Starters against relievers.
+
+**Placebos.**
+- Backup catchers going on the injured list (little exposure; expect no effect).
+- Injuries to a regular at another position (tests whether the catcher matters specifically or
+  any lost regular disrupts the team).
+- Fake injury dates.
+
+**Threats.**
+- *Pitchers who move.* Some pitchers change teams or get hurt during the window. Keep the same
+  pitchers in both windows.
+- *Endogenous timing.* An injury could follow a bad stretch. The event-study pre-trends test
+  this.
+- *Personal catchers.* Some pitchers already threw mostly to the backup. Code each pitcher's
+  pre-period share of pitches thrown to the regular and use it as the dose.
+- *Small samples.* Each window is about 30 days, so per-pitcher rates are noisy. Pool by event.
+  Expect power to detect effects of about 0.1 runs per 9 at best.
+
+**Link to the staff effect.** A clear catcher effect would explain part of the shared
+within-team error, because one regular catcher touches the whole staff. It would also suggest a
+model input, catcher continuity, that our earlier framing input missed (that input measured
+framing quality, not continuity, and tested no gain).
