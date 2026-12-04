@@ -110,6 +110,7 @@ def pitcher_ip(season: int, placements: pd.DataFrame, roster: pd.DataFrame | Non
     """Learned innings for each placement (mlbam_id, team_id) of a pitcher on a team in
     `season`: mlbam_id, team_id, ml_ip, ml_runs9."""
     from bucco.models.ml import pitchers as mlp
+    from bucco.models.ml import staff
     from bucco.models.player_inputs import marcel_rosters
 
     saved = model or load_model("pitcher")
@@ -123,6 +124,12 @@ def pitcher_ip(season: int, placements: pd.DataFrame, roster: pd.DataFrame | Non
     runs9 = runs9[runs9["season"] == season].rename(columns={"ml_runs9": "pred"})
     rows = mlp.innings_rows(rows, runs9)
     me = rows[rows["placed"]].reset_index(drop=True)
+    groups = staff.groups_of(getattr(saved["model"], "cols", ()))
+    if groups:                          # staff context on the new team (bucco.models.ml.staff)
+        ctx = staff.placed(season, placements, groups, path).rename(
+            columns={"team_id": "real_team_id"})
+        me = me.drop(columns=[c for c in staff.names(groups) if c in me]).merge(
+            ctx, on=["mlbam_id", "real_team_id"], how="left")
     ip = saved["model"].predict(me).clip(min=0.0)
     return pd.DataFrame({"mlbam_id": me["mlbam_id"], "team_id": me["real_team_id"],
                          "ml_ip": ip, "ml_runs9": me["ml_runs9"]})

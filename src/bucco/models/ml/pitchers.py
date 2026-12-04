@@ -58,6 +58,9 @@ INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
 EXTRA = ("framing", "org_error", "staff", "staff_ip")  # optional inputs for experiments
+# the optional inputs in the production fit: staff context, adopted 2026-12-04 (team pitching
+# WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins tied; docs/R&D/staff_effect.md)
+PRODUCTION_EXTRA = ("org_error", "staff_ip")
 
 
 def extra_names(extra=()) -> list[str]:
@@ -188,13 +191,13 @@ def _walk(train: pd.DataFrame, predict: pd.DataFrame, feats: list[str], targets,
 
 
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
-                 stuff=(), extra=()) -> pd.DataFrame:
+                 stuff=(), extra=PRODUCTION_EXTRA) -> pd.DataFrame:
     """Fit both models walk-forward (rate for every season from 2009, innings from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
     (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
     .attrs: "scores", "rows", "rate" and "models" (rate, innings: target season -> fitted
     model). `stuff`: arsenal inputs to add (features.STUFF); archetypes are fitted per target
-    season (`_walk`). `extra`: optional inputs (EXTRA), for experiments."""
+    season (`_walk`). `extra`: optional inputs (EXTRA); the production fit's by default."""
     rate, inn = frames(path, marcel_inputs(path) if marcel else None, stuff, extra_frame(extra))
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN["innings"], upcoming + 1) if t not in SHORTENED]

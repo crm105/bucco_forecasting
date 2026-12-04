@@ -115,15 +115,21 @@ def team_move(od: pd.DataFrame, pitched: pd.DataFrame) -> pd.DataFrame:
     return x[["season", "mlbam_id", "team_move"]]
 
 
-def features(groups=tuple(GROUPS), path=DUCKDB_PATH) -> pd.DataFrame:
-    """season, mlbam_id and `names(groups)` for each pitcher with an Opening Day team."""
+def _load(path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(od: season, mlbam_id, od_team_id, on_od_40, w (past three seasons' MLB innings) for every
+    pitcher-season, od_team_id null if on no Opening Day 40-man; pitched: season, team_id,
+    mlbam_id, ip, runs)."""
     with duckdb.connect(str(path), read_only=True) as con:
         od = con.sql("select season, mlbam_id, od_team_id, on_od_40, "
-                     "coalesce(tot3_mlb_ip, 0) as w from marts.ml_pitcher_features "
-                     "where od_team_id is not null").df()
+                     "coalesce(tot3_mlb_ip, 0) as w from marts.ml_pitcher_features").df()
         pitched = con.sql("select season, team_id, mlbam_id, playing_time as ip, runs "
                           "from marts.player_team_seasons where part = 'pitching'").df()
-    od = od.drop_duplicates(["season", "mlbam_id"])
+    od["od_team_id"] = od["od_team_id"].astype(float)     # nullable with no-team rows
+    return od.drop_duplicates(["season", "mlbam_id"]), pitched
+
+
+def _build(od: pd.DataFrame, pitched: pd.DataFrame, groups) -> pd.DataFrame:
+    od = od[od["od_team_id"].notna()]
     pred = first_stage()
     out = od[["season", "mlbam_id"]].merge(team_move(od, pitched), on=["season", "mlbam_id"],
                                            how="left")
@@ -140,3 +146,31 @@ def features(groups=tuple(GROUPS), path=DUCKDB_PATH) -> pd.DataFrame:
         out = out.merge(staff_rate(ip, pred, "staff_ip9"), on=["season", "mlbam_id"],
                         how="left")
     return out[["season", "mlbam_id", *names(groups)]]
+
+
+def features(groups=tuple(GROUPS), path=DUCKDB_PATH) -> pd.DataFrame:
+    """season, mlbam_id and `names(groups)` for each pitcher with an Opening Day team."""
+    return _build(*_load(path), groups)
+
+
+def groups_of(cols) -> list[str]:
+    """The groups (keys of GROUPS) whose own inputs (not team_move) are among `cols`."""
+    return [g for g, c in GROUPS.items() if c[0] in set(cols)]
+
+
+def placed(season: int, placements: pd.DataFrame, groups, path=DUCKDB_PATH) -> pd.DataFrame:
+    """For each placement (mlbam_id, team_id) of a pitcher on a team in `season` (a what-if
+    move, bucco.models.ml.signings): team_id, mlbam_id and `names(groups)` as if his Opening Day
+    team were that team, on its 40-man."""
+    od, pitched = _load(path)
+    out = []
+    for p in placements[["mlbam_id", "team_id"]].drop_duplicates().itertuples(index=False):
+        me = (od["season"] == season) & (od["mlbam_id"] == p.mlbam_id)
+        if not me.any():
+            continue
+        moved = od.copy()
+        moved.loc[me, ["od_team_id", "on_od_40"]] = [p.team_id, True]
+        f = _build(moved[moved["season"] == season], pitched, groups)
+        out.append(f[f["mlbam_id"] == p.mlbam_id].assign(team_id=p.team_id))
+    cols = ["mlbam_id", "team_id", *names(groups)]
+    return pd.concat(out, ignore_index=True)[cols] if out else pd.DataFrame(columns=cols)

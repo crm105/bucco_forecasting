@@ -51,3 +51,10 @@ def test_staff_rate_named_column_and_staff_ip_group():
     assert s[1] == pytest.approx(0.0)                  # -1, centered on the season's one value
     assert pitchers.extra_names(("org_error", "staff_ip")) == ["org_err9", "team_move",
                                                                "staff_ip9"]
+
+
+def test_groups_of_reads_a_fitted_models_inputs():
+    assert staff.groups_of(["age", "org_err9", "team_move", "staff_ip9"]) == ["org_error",
+                                                                              "staff_ip"]
+    assert staff.groups_of(["age", "team_move"]) == []
+    assert pitchers.PRODUCTION_EXTRA == ("org_error", "staff_ip")

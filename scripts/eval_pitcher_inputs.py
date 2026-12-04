@@ -5,7 +5,8 @@ production fits), caches each variant's predictions, and prints the player-level
 runs per 9 (centered by season, weighted by innings, 30+ IP) and innings (with the WAR-weighted
 error) overall and by window, then by prior MLB innings and by age, with bias.
 
-The frontier is read from the arsenal experiment's cache (same fits, not refitted).
+The frontier (the production inputs, pitchers.PRODUCTION_EXTRA) is read from the arsenal
+experiment's cache (same fits, not refitted); pre_staff is the frontier before the staff inputs.
 
     uv run python scripts/eval_pitcher_inputs.py [--variants frontier framing] [--refit]
 """
@@ -24,8 +25,8 @@ from bucco.models.ml import report as mlr
 from bucco.models.ml.core import SHORTENED
 
 OUT = CACHE_DIR / "derived" / "arsenal_experiment"
-VARIANTS = {"frontier": (), "framing": ("framing",), "org_error": ("org_error",),
-            "staff": ("staff",), "org_staff": ("org_error", "staff"),
+VARIANTS = {"frontier": pitchers.PRODUCTION_EXTRA, "pre_staff": (), "framing": ("framing",),
+            "org_error": ("org_error",), "staff": ("staff",), "org_staff": ("org_error", "staff"),
             "org_staff_ip": ("org_error", "staff_ip")}
 FIRST = 2016
 KEEP = ["season", "mlbam_id", "y", "vol", "age", "y1_mlb_ip", "y2_mlb_ip", "y3_mlb_ip",

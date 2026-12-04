@@ -38,6 +38,18 @@ Status: open research question, worth a deeper study outside the forecast. The f
 - **Not trades.** In the actual-innings metric, in-season arrivals throw 10% of innings and
   carry about 12% of the error variance. Stayers carry 81%. Source:
   `scripts/diagnose_trade_flow.py`.
+- **Adopted in the forecast (2026-12-04).** The production pitcher fit
+  (`pitchers.PRODUCTION_EXTRA`) is `org_error` plus `staff_ip`: last season's team error and
+  teammates weighted by projected innings. Full-model backtest, 2012–26:
+
+  | | Before | After |
+  |---|---|---|
+  | Team pitching WAR RMSE | 4.613 | 4.589 |
+  | Team pitching slope | 1.27 | 1.16 |
+  | Total team WAR RMSE | 8.516 | 8.440 |
+  | Wins RMSE (a tie, 8 of 14 seasons better) | 9.361 | 9.365 |
+
+  Player level tied. What-if placements get the new team's staff context (`staff.placed`).
 - **Model inputs close little of it.** Feeding last season's team error and the teammates measure
   to the rate model cuts the team slope from 1.44 to 1.32 and team RMSE from 4.14 to 4.11 wins.
   - Afterwards the inputs leave almost no per-pitcher signal, yet the actual-innings teammates

@@ -49,6 +49,7 @@ REGISTRY = {
 # frontier. ml_il_sim: learned models fitted on players' history alone, no Marcel projection
 # (docs/R&D/ml_without_marcel.md); _depth: each team's replacement-level innings valued by its
 # organization's projected depth (bucco.models.depth_credit), a channel for depth gains.
+# Pitcher rates and innings take staff context (pitchers.PRODUCTION_EXTRA, from 2026-12-04).
 FRONTIER = "ml_il_sim_depth"
 
 __all__ = [
