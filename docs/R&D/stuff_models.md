@@ -132,3 +132,17 @@ more, and version 2's physics changes nothing. Tabled, with two routes left for 
 - **Relievers:** about +0.002 (t about 2), flat across half-lives. That reads as a season-long trend, not recency, and it shrinks to t 1.5–1.7 once recent stuff is in.
 - **Strikeout rate:** recent FIP points the wrong way (t −2.5).
 - **Why:** a 250-pitch window is about 65 batters, too few for strikeouts, walks and home runs, while a per-pitch stuff grade stabilizes in far fewer pitches. Recency in outcomes is noise; recency in stuff is signal.
+
+### Recent-form input fitted (2026-12-04): a tie
+
+The frontier plus `recent_form` (stuff half-life 250 minus full, and pitches graded) was fitted walk-forward with `scripts/eval_pitcher_inputs.py --variants frontier recent_form`.
+
+| | Frontier | + recent form |
+|---|---|---|
+| Rate RMSE, 30+ IP, 2016–26 | 0.7868 | 0.7862 (better in 5 of 10 seasons) |
+| — starters | 0.7148 | 0.7146 (3 of 10) |
+| — relievers | 0.8489 | 0.8480 (5 of 10) |
+| — no MLB last season | 0.9151 | 0.9140 (6 of 10) |
+| Innings RMSE 2012–26 | 37.63 | 37.60 |
+
+The scan's R² of +0.003 is about what the fit returns: a 0.08% gain, half of seasons better. It is not adopted and not backtested; player models are judged on player accuracy. Of the homebrew grade routes, only MiLB grades remain untested.
