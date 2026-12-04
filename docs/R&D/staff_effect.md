@@ -291,3 +291,16 @@ Actual team pitching WAR, 2012–26 (frontier projections, projected innings):
   - check which pitching component it predicts;
   - compare pitchers who kept their innings with those who lost them;
   - then fit a pitcher model with a team-batting-quality input (model-level, frozen first stage like `staff_ip`).
+
+### Parks: a small part (2026-12-04)
+
+Projections and the actual team WAR they are scored against are both park-neutral (`war_approx_neutral`), so parks enter the team error only if a park factor is mis-estimated. Because a team plays in the same park every year, such a miss would persist like the organization effect.
+
+The frontier's team pitching error (actual innings, 2015–26, 330 team-seasons) against `marts.park_factors`:
+- **Four park factors together** (HR, strikeouts, unintentional walks, runs): R² 0.015. Next-season persistence goes from 0.142 to 0.124 once they are removed.
+- **Component surprises:**
+  - HR surprise vs the HR factor: +0.14.
+  - Strikeout surprise vs the strikeout factor: +0.15. This suggests strikeout factors are under-corrected, since they are shrunk (weight about 0.8). It is also the strongest franchise-level link (+0.27).
+  - Walks: about 0.
+- **Wins:** actual wins beyond actual neutral WAR show no park link (−0.01), and the wins error shows −0.07. The conversion doesn't need a park re-correction, because a park scales both runs scored and runs allowed.
+- **Untested:** park × pitcher-type fit, for example an organization building a staff suited to its park. Neutral factors are league averages, so that would show up as organization effect.
