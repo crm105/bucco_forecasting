@@ -47,8 +47,9 @@ REGISTRY = {
 # The model we stand behind: the default for `bucco report`. Chosen, not ranked: on the wins
 # backtest several of our models tie (about 9.39 RMSE, 2012-2026), so the simplest of them is the
 # frontier. ml_il_sim: learned models fitted on players' history alone, no Marcel projection
-# (docs/R&D/ml_without_marcel.md).
-FRONTIER = "ml_il_sim"
+# (docs/R&D/ml_without_marcel.md); _depth: each team's replacement-level innings valued by its
+# organization's projected depth (bucco.models.depth_credit), a channel for depth gains.
+FRONTIER = "ml_il_sim_depth"
 
 __all__ = [
     "FRONTIER",
