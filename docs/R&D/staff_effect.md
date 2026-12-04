@@ -249,3 +249,45 @@ References:
 within-team error, because one regular catcher touches the whole staff. It would also suggest a
 model input, catcher continuity, that our earlier framing input missed (that input measured
 framing quality, not continuity, and tested no gain).
+
+## Team-level organization effect vs. pitcher inputs (2026-12-04)
+
+`bucco.models.org_effect` adds b × last season's team error, credited per allocated inning. It is fitted walk-forward and centered by season, and it is off by default. It was tested on top of three pitcher fits (`scripts/backtest_pitcher_variants.py --org`):
+
+| Variant | Wins RMSE | 2016–26 | Team WAR | Pitching WAR | Slope |
+|---|---|---|---|---|---|
+| `staff_ip` only | **9.354** | 9.447 | 8.459 | 4.586 | 1.198 |
+| Pre-staff (no staff inputs) | 9.361 | — | 8.516 | 4.613 | 1.273 |
+| Frontier (`org_error` + `staff_ip`) | 9.365 | — | 8.440 | 4.589 | 1.156 |
+| B: `staff_ip` + effect | 9.384 | 9.489 | **8.354** | **4.570** | 1.008 |
+| C: pre-staff + effect | 9.393 | 9.494 | 8.393 | 4.573 | 1.043 |
+| A: frontier + effect | 9.397 | 9.517 | 8.366 | 4.592 | 1.007 |
+
+- **The effect adds noise to wins.** Every effect variant loses about 0.03 wins RMSE. The shift it makes has a slope of +0.04 against the actual wins residual in A and +0.26 in C. In A, an uncorrelated shift with sd 0.82 alone predicts the loss: √(9.3645² + 0.82²) = 9.400.
+- **The slope "fix" is mostly attenuation.** Adding spread that doesn't track outcomes flattens actual-on-projected toward 1. It is not evidence that the effect captured anything.
+- **It is not the WAR-to-wins conversion.** The shift is uncorrelated (−0.01) with actual wins not explained by actual WAR.
+- **The three variants without the effect are indistinguishable on wins.** Seasons were resampled for a 90% interval on the squared-error difference: `staff_ip` vs frontier [−0.74, +0.32], 6 of 14 seasons better. `staff_ip`-only ties the frontier on player accuracy (rate RMSE 0.759 vs 0.760), but leaves more staff signal at the team level (teammates coefficient 0.389 vs 0.356, slope 1.35 vs 1.30 with actual innings).
+- **Decision:** leave the team effect off. A post-hoc layer fitted on about 30 team pairs per season can't estimate its slope well enough.
+
+### Projected team batting explains most of the compression
+
+Actual team pitching WAR, 2012–26 (frontier projections, projected innings):
+
+| Regressors | Slope on projected pitching | Residual RMSE |
+|---|---|---|
+| Projected pitching | 1.25 | 4.57 |
+| + opponents faced (projected batting, 52/162 division) | 1.19 | 4.55 |
+| + own projected batting | **1.05** | 4.50 |
+| + both | 1.03 | 4.49 |
+
+- **It acts through rates.** The rate-only team error with actual innings correlates +0.26 with projected batting, both in 2015–19 (0.27) and 2021–26 (0.25).
+- **League doesn't explain it.** League means are within ±0.3 wins, both before and after the universal DH. Removing them leaves persistence at 0.13 (from 0.14).
+- **Candidate mechanisms:**
+  - organization quality on both sides;
+  - usage: deep teams pull struggling pitchers;
+  - fielding and framing, which are inside batting WAR from 2016.
+- **Next:**
+  - split projected batting into offense and fielding/framing;
+  - check which pitching component it predicts;
+  - compare pitchers who kept their innings with those who lost them;
+  - then fit a pitcher model with a team-batting-quality input (model-level, frozen first stage like `staff_ip`).
