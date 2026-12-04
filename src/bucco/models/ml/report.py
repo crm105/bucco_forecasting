@@ -10,7 +10,7 @@ on the rows they all predict, over windows of target seasons (2020 left out):
   rate (`production_weights`; 0 for a player it did not project), so the weighted score moves
   only when the playing time does.
 
-"Production" is the frontier (`bucco.models.FRONTIER`, ml_il_sim): the saved history-only fits
+"Production" is the frontier (`bucco.models.FRONTIER`, ml_il_sim_depth): the saved history-only fits
 (PREDICTIONS_OWN) it projects from. A fit overwrites them, so `bucco fit-ml` reads them before
 fitting.
 * rates (offense runs per 600 PA, runs per 9): RMSE weighted by actual playing time after

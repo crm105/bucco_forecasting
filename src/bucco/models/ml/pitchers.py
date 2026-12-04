@@ -57,12 +57,35 @@ RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-def features(model: str, marcel: bool = False) -> list[str]:
+EXTRA = ("framing",)        # optional inputs for experiments
+
+
+def extra_names(extra=()) -> list[str]:
+    """The inputs of the optional groups in `extra` (EXTRA): "framing", catcher framing
+    (bucco.models.ml.framing)."""
+    unknown = set(extra) - set(EXTRA)
+    if unknown:
+        raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
+    from bucco.models.ml import framing
+
+    return list(framing.FEATURES) if "framing" in extra else []
+
+
+def extra_frame(extra=()) -> pd.DataFrame | None:
+    """season, mlbam_id and `extra_names(extra)`, or None."""
+    if not extra_names(extra):
+        return None
+    from bucco.models.ml import framing
+
+    return framing.features()
+
+
+def features(model: str, marcel: bool = False, extra=()) -> list[str]:
     """Inputs of "rate" or "innings", with Marcel's (MARCEL; rate: his rate and start share) if
-    `marcel`."""
+    `marcel`, and the optional inputs in `extra` (EXTRA)."""
     base = RATE_FEATURES if model == "rate" else INNINGS_FEATURES
-    extra = (["marcel_fip9", "start_share"] if model == "rate" else MARCEL) if marcel else []
-    return base + extra
+    more = (["marcel_fip9", "start_share"] if model == "rate" else MARCEL) if marcel else []
+    return base + more + extra_names(extra)
 
 
 def marcel_inputs(path=DUCKDB_PATH) -> pd.DataFrame:
@@ -77,8 +100,8 @@ def marcel_inputs(path=DUCKDB_PATH) -> pd.DataFrame:
                          "pipe": p["ip"]}).drop_duplicates(["season", "mlbam_id"])
 
 
-def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None
-           ) -> tuple[pd.DataFrame, pd.DataFrame]:
+def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None,
+           extra: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(rate rows: everyone in marts.ml_pitcher_features, target y = MLB runs per 9, weight vol =
     MLB innings; innings rows: pitchers on an Opening Day 40-man roster from 2009, target y = MLB
     innings (0 if none), vol = 1, with Opening Day status). Targets are unknown for the upcoming
@@ -89,6 +112,8 @@ def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None
     f = fx.load("pitcher", path)
     if marcel is not None:
         f = f.merge(marcel, on=["season", "mlbam_id"], how="left")
+    if extra is not None:
+        f = f.merge(extra, on=["season", "mlbam_id"], how="left")
     rate = f.copy()
     rate["y"] = rate["target_runs"] / rate["target_ip"].where(rate["target_ip"] > 0) * 9
     rate["vol"] = rate["target_ip"].fillna(0.0)
@@ -134,13 +159,14 @@ def innings_rows(rows: pd.DataFrame, runs9: pd.DataFrame) -> pd.DataFrame:
     return roster_context(rows)
 
 
-def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) -> pd.DataFrame:
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
+                 extra=()) -> pd.DataFrame:
     """Fit both models walk-forward (rate for every season from 2009, innings from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
     (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
     .attrs: "scores", "rows", "rate" and "models" (rate, innings: target season -> fitted
-    model)."""
-    rate, inn = frames(path, marcel_inputs(path) if marcel else None)
+    model). `extra`: optional inputs (EXTRA), for experiments."""
+    rate, inn = frames(path, marcel_inputs(path) if marcel else None, extra_frame(extra))
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN["innings"], upcoming + 1) if t not in SHORTENED]
     targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
@@ -148,11 +174,12 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) ->
                       & rate["y"].notna()]
     log.info("Fitting pitcher rates")
     models = {"rate": {}, "innings": {}}
-    runs9 = walk_forward(rate_train, rate, features("rate", marcel), rate_targets, True,
+    runs9 = walk_forward(rate_train, rate, features("rate", marcel, extra), rate_targets, True,
                          models=models["rate"])
     inn = innings_rows(inn, runs9)
     log.info("Fitting pitcher innings")
-    ip = walk_forward(inn[inn["y"].notna()], inn, features("innings", marcel), targets, False,
+    ip = walk_forward(inn[inn["y"].notna()], inn, features("innings", marcel, extra), targets,
+                      False,
                       models=models["innings"])
     ip["pred"] = ip["pred"].clip(lower=0.0)
     scored = rate[(rate["vol"] >= MIN_RATE_IP) & (rate["season"] >= FIRST_PREDICTED)]

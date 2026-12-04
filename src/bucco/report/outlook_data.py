@@ -51,7 +51,8 @@ MODEL_SOURCE = {"steamer_optimized": "steamer", "steamer": "steamer", "depth_cha
                 "marcel_park_optimized": "marcel_park_fielding",
                 "marcel_staff_optimized": "marcel_staff", "marcel_ml_pitchers": "marcel_ml",
                 "marcel_ml_hitter_pa": "marcel_ml_pa", "marcel_ml_il_sim": "marcel_ml_il",
-                "marcel_ml_il_sim_own": "marcel_ml_il_own", "ml_il_sim": "ml_il"}
+                "marcel_ml_il_sim_own": "marcel_ml_il_own", "ml_il_sim": "ml_il",
+                "ml_il_sim_depth": "ml_il"}
 # Marcel source -> (aging, what rates are shrunk toward, park-neutral, fielding from Steamer
 # and ZiPS, pitcher innings, availability from Opening Day 40-man status, weight of minor-league
 # PA, rookies from minor-league history, weight of minor-league batters faced[, pitchers' runs

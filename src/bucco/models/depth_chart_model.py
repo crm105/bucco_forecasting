@@ -42,6 +42,7 @@ import numpy as np
 import pandas as pd
 
 from bucco.models import depth_chart as dc
+from bucco.models import depth_credit
 from bucco.models.base import GAMES, LUCK_SD, forecast_frame, residual_sd
 from bucco.models.schedule import schedule_adjusted
 
@@ -98,6 +99,9 @@ class PlayerData:
     not enter the forecast; the evaluation scores them): "batting" and "pitching" -> season,
     mlbam_id, rate (WAR per PA or inning), runs_rate (offense runs per PA, or runs above average
     per inning).
+    depth_credit: WAR per replacement-level pitching inning by season and team_id
+    (bucco.models.depth_credit.credit: season, team_id, war_per_ip), credited to each team's
+    placeholder innings; None: they stay at 0 WAR.
     """
 
     def __init__(self, batters: pd.DataFrame, pitchers: pd.DataFrame,
@@ -112,7 +116,8 @@ class PlayerData:
                  leverage: tuple[float, float] | None = None,
                  injury_probs: pd.DataFrame | None = None,
                  sim_cap: float | None = None,
-                 rates: dict[str, pd.DataFrame] | None = None) -> None:
+                 rates: dict[str, pd.DataFrame] | None = None,
+                 depth_credit: pd.DataFrame | None = None) -> None:
         if playing_time not in PLAYING_TIME:
             raise ValueError(f"playing_time must be one of {PLAYING_TIME}, not {playing_time!r}")
         self.source = source
@@ -129,6 +134,7 @@ class PlayerData:
         self.injury_probs = injury_probs
         self.sim_cap = sim_cap
         self.rates = rates or {}
+        self.depth_credit = depth_credit
         self.sim_sd: dict[int, pd.Series] = {}     # team WAR sd over injury draws, by season
         # mean playing time by position (batting) and pool (pitching) over the injury draws
         self.sim_allocations: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}
@@ -213,9 +219,11 @@ class PlayerData:
                        .sum())
         pit_players = (pit_players.groupby(["team_id", "mlbam_id"], as_index=False)[["ip", "war"]]
                        .sum())
-        self._players[(season, as_of)] = {"batting": bat_players, "pitching": pit_players}
         bat = bat_players.groupby("team_id")["war"].sum()
         pit = pit_players.groupby("team_id")["war"].sum()
+        if self.depth_credit is not None:
+            pit_players, pit = depth_credit.apply(pit_players, pit, self.depth_credit, season)
+        self._players[(season, as_of)] = {"batting": bat_players, "pitching": pit_players}
         if lev is not None:
             pit = pit.add(lev, fill_value=0.0)
         self._parts[(season, as_of)] = pd.DataFrame({"batting": bat, "pitching": pit}).fillna(0.0)
@@ -264,14 +272,17 @@ class PlayerData:
         res = res.set_index("team_id")
         self.sim_sd[season] = res["sd"]
         self.sim_allocations[(season, as_of)] = players
+        pitching = players["pitching"].groupby(["team_id", "mlbam_id"], as_index=False)[
+            ["ip", "war"]].sum()
+        pit = res["pit"]
+        if self.depth_credit is not None:
+            pitching, pit = depth_credit.apply(pitching, pit, self.depth_credit, season)
         self._players[(season, as_of)] = {
             "batting": players["batting"].groupby(["team_id", "mlbam_id"], as_index=False)
             [["pa", "war"]].sum(),
-            "pitching": players["pitching"].groupby(["team_id", "mlbam_id"], as_index=False)
-            [["ip", "war"]].sum()}
-        self._parts[(season, as_of)] = pd.DataFrame({"batting": res["bat"],
-                                                     "pitching": res["pit"]})
-        return res["bat"] + res["pit"]
+            "pitching": pitching}
+        self._parts[(season, as_of)] = pd.DataFrame({"batting": res["bat"], "pitching": pit})
+        return res["bat"] + pit
 
     def _with_il_probs(self, rows: pd.DataFrame, season: int, kind: str) -> pd.DataFrame:
         """rows with injury_sim.IL_PROBS from `injury_probs` (his kind's mean if he has none).
