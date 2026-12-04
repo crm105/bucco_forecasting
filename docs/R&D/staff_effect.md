@@ -173,6 +173,25 @@ References:
 - Pavlidis (SABR) on game-calling runs.
 - Baseball Prospectus game-calling and framing studies (with or without you).
 
+**First-pass result (2026-12-04, `scripts/catcher_calling.py`, 7.9M pitches, 2015–26):**
+- *Identification:* a team's pitchers throw almost only to its catchers, so with pitcher effects
+  only differences between catchers on the same team are identified. A team's catcher level
+  can't be told apart from its pitchers' quality. A model with one catcher effect across the
+  league gives pure noise.
+- *Within teams, calling is barely detectable:* split-half correlation +0.08, next season +0.07,
+  true spread about 6 runs per 10,000 pitches. With framing left in the numbers are the same
+  (+0.07 / +0.05), although framing is a known skill (its called-strike rate alone splits at
+  +0.67). Run value per pitch (sd about 0.15 runs) is too noisy to measure catchers, so this is
+  a power result, not evidence of no effect.
+- *No team link:* team calling runs, from each catcher's skill in other seasons, correlate +0.02
+  with the frontier's team pitching error and leave its carryover unchanged (0.14; this is the
+  adopted frontier, so lower than the 0.24 before the staff inputs).
+- *Next, with a lower-noise outcome:*
+  - Split calling into pitch selection and location (the expected value of the pitch thrown,
+    from a pitch-quality model given type, location, count and batter; low noise) and hitter
+    response (actual minus expected; noisy).
+  - Then the injury difference-in-differences.
+
 **Link to the staff effect.** A clear catcher effect would explain part of the shared
 within-team error, because one regular catcher touches the whole staff. It would also suggest a
 model input, catcher continuity, that our earlier framing input missed (that input measured
