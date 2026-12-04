@@ -117,3 +117,18 @@ more, and version 2's physics changes nothing. Tabled, with two routes left for 
 - Late-season form carries forward; there is no sign of fatigue reverting.
 - It is the one grade signal the frontier doesn't already absorb, but it is a very small share of the rate error.
 - Candidate inputs: stuff decay − full, and August on − through May. Expect a tie at most.
+
+### Window length, role, and the FIP counterfactual (2026-12-04)
+
+**Stuff windows** (`scripts/scan_recent_windows.py`), predicting the frontier's rate error next season:
+- Short windows are best: half-life 100–250 pitches or the last 150–250 pitches. All pitchers +0.003, starters about +0.0025, relievers about +0.006 (t 3–3.6).
+- The signal fades by the last 1,000 pitches (+0.0005), which is a whole season for most relievers.
+- The stuff part carries it; the whole grade doesn't (t at most 1.8).
+- The best window is about the same for starters and relievers, so one input (half-life 250) is used, and the model can weight it by role. This is `bucco.models.ml.recent_form`.
+
+**FIP windows** (`scripts/scan_recent_fip.py`): the same windows, built from FIP's events (strikeouts, walks plus hit batters, home runs) with half-lives in pitches.
+- Over all pitchers they add nothing to any target (R² ≤ +0.0007, |t| ≤ 1.7).
+- **Starters:** the sign is negative (t −1.3 to −1.8), so a late FIP surge reverts.
+- **Relievers:** about +0.002 (t about 2), flat across half-lives. That reads as a season-long trend, not recency, and it shrinks to t 1.5–1.7 once recent stuff is in.
+- **Strikeout rate:** recent FIP points the wrong way (t −2.5).
+- **Why:** a 250-pitch window is about 65 batters, too few for strikeouts, walks and home runs, while a per-pitch stuff grade stabilizes in far fewer pitches. Recency in outcomes is noise; recency in stuff is signal.
