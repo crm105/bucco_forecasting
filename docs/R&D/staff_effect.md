@@ -192,6 +192,34 @@ References:
     response (actual minus expected; noisy).
   - Then the injury difference-in-differences.
 
+**Pitch-selection channel (2026-12-04, `scripts/catcher_selection.py`):**
+- *Outcome:* each pitch's expected runs saved from what was thrown (pitch_value v1's model of
+  physics, location and count, out of fold by pitcher, league-average calls), against hitter
+  response (actual minus expected).
+- *Selection is a real, persistent catcher effect within teams* (per pitch, the expected value
+  has sd 0.036 against 0.154 for response):
+
+  | Channel | Split-half | Next season | True spread (runs per 10,000 pitches) |
+  |---|---|---|---|
+  | Selection | +0.28 | +0.23 | 3.3 |
+  | Response | +0.09 | +0.07 | 6.5 (mostly noise) |
+  | Actual total | +0.11 | +0.07 | 7.3 |
+
+- *Not framing leaking in:* selection correlates −0.18 with framing (called strikes above
+  expected), and with framing taken out it still carries over (+0.22).
+- *Partly portable:* next-season correlation +0.28 for catchers who stayed on the team, +0.09
+  for those who changed teams (n = 166). It's partly the catcher, partly the pairing or the team's
+  plan.
+- *Small at team level:*
+  - Team selection runs from each catcher's other seasons: sd 0.27 wins, corr +0.10 with the
+    frontier's team pitching error (b 1.5).
+  - Team error RMSE 4.206 → 4.189 if added at face value.
+  - No change to the carryover (0.14).
+- *Reading:* catchers measurably shape what gets thrown, worth about ±3 runs a season for a
+  regular. It's too small and too team-bound to explain the staff effect. The hitter-response
+  part (sequencing, hitters guessing) can't be measured from outcomes; the injury study is the
+  remaining test for it.
+
 **Link to the staff effect.** A clear catcher effect would explain part of the shared
 within-team error, because one regular catcher touches the whole staff. It would also suggest a
 model input, catcher continuity, that our earlier framing input missed (that input measured
