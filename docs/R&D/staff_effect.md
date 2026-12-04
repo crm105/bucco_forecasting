@@ -145,6 +145,22 @@ staggered-timing bias of two-way fixed effects).
 - *Small samples.* Each window is about 30 days, so per-pitcher rates are noisy. Pool by event.
   Expect power to detect effects of about 0.1 runs per 9 at best.
 
+**First pass: game-calling, before the injury study.** Catcher WAR credits fielding (framing,
+blocking, throwing). Pitch calling, sequencing and preparation are in no metric we use, and
+would show up exactly as shared, persistent pitcher error on a staff.
+1. With or without you on the pitch data: each pitcher's run value per pitch, adjusted for count
+   and batter, with a catcher random effect after the called-strike (framing) part is taken out.
+2. Reliability: the catcher effects' correlation from one season to the next, or between split
+   halves. Skill persists, noise doesn't.
+3. Team link: each team's pitches caught, weighted by those effects. Does that absorb our team
+   pitching error and its carryover (corr 0.24)?
+
+References:
+- SABR Baseball Research Journal, Fall 2025, "Hitter and catcher adaptation": calling scored as
+  weaker hitter outcomes than the pitch's trajectory and the hitter's skill predict.
+- Pavlidis (SABR) on game-calling runs.
+- Baseball Prospectus game-calling and framing studies (with or without you).
+
 **Link to the staff effect.** A clear catcher effect would explain part of the shared
 within-team error, because one regular catcher touches the whole staff. It would also suggest a
 model input, catcher continuity, that our earlier framing input missed (that input measured
