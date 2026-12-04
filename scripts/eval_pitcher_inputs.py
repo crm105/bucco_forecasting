@@ -24,7 +24,8 @@ from bucco.models.ml import report as mlr
 from bucco.models.ml.core import SHORTENED
 
 OUT = CACHE_DIR / "derived" / "arsenal_experiment"
-VARIANTS = {"frontier": (), "framing": ("framing",)}
+VARIANTS = {"frontier": (), "framing": ("framing",), "org_error": ("org_error",),
+            "staff": ("staff",), "org_staff": ("org_error", "staff")}
 FIRST = 2016
 KEEP = ["season", "mlbam_id", "y", "vol", "age", "y1_mlb_ip", "y2_mlb_ip", "y3_mlb_ip",
         "tot4_mlb_ip"]

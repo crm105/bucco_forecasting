@@ -57,27 +57,37 @@ RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-EXTRA = ("framing",)        # optional inputs for experiments
+EXTRA = ("framing", "org_error", "staff")        # optional inputs for experiments
 
 
 def extra_names(extra=()) -> list[str]:
     """The inputs of the optional groups in `extra` (EXTRA): "framing", catcher framing
-    (bucco.models.ml.framing)."""
+    (bucco.models.ml.framing); "org_error" and "staff", staff context (bucco.models.ml.staff)."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
-    from bucco.models.ml import framing
+    from bucco.models.ml import framing, staff
 
-    return list(framing.FEATURES) if "framing" in extra else []
+    out = list(framing.FEATURES) if "framing" in extra else []
+    return out + staff.names([g for g in extra if g in staff.GROUPS])
 
 
 def extra_frame(extra=()) -> pd.DataFrame | None:
     """season, mlbam_id and `extra_names(extra)`, or None."""
     if not extra_names(extra):
         return None
-    from bucco.models.ml import framing
+    from bucco.models.ml import framing, staff
 
-    return framing.features()
+    frames = []
+    if "framing" in extra:
+        frames.append(framing.features())
+    groups = [g for g in extra if g in staff.GROUPS]
+    if groups:
+        frames.append(staff.features(groups))
+    out = frames[0]
+    for f in frames[1:]:
+        out = out.merge(f, on=["season", "mlbam_id"], how="outer")
+    return out
 
 
 def features(model: str, marcel: bool = False, stuff=(), extra=()) -> list[str]:
