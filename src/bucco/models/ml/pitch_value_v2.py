@@ -46,7 +46,10 @@ log = logging.getLogger(__name__)
 
 OUT_DIR = CACHE_DIR / "derived" / "pitch_value_v2"
 COLUMNS = [*v1.COLUMNS, "vx0", "vy0", "vz0", "ax", "ay", "az", "arm_angle", "spin_axis",
-           "home_team", "batter"]
+           "home_team", "batter", "game_date", "game_pk", "at_bat_number", "pitch_number"]
+PITCHES_OUT = OUT_DIR / "pitches"    # each graded pitch, for grades over part of a season
+PITCH_KEEP = ["season", "mlbam_id", "game_date", "game_pk", "at_bat_number", "pitch_number",
+              "pitch_type", "group"]
 NORMALIZED = [*v1.NORMALIZED, "vaa", "haa", "arm_angle", "ssw"]
 ADDED = ["vaa", "haa", "arm_angle", "ssw", "rel_sd", "rel_gap_fb", "near_dist", "near_dspeed",
          "near_dhb", "near_divb", "n_types", "spread"]
@@ -177,13 +180,19 @@ def target(df: pd.DataFrame) -> pd.Series:
 
 
 def build(season: int) -> pd.DataFrame:
-    """Version 2 grades for one season's pitchers (see version 1's `build`), saved to OUT_DIR."""
+    """Version 2 grades for one season's pitchers (see version 1's `build`), saved to OUT_DIR,
+    and each graded pitch (PITCH_KEEP, pitching and stuff runs saved) to PITCHES_OUT."""
     seasons = [t for t in range(season - v1.WINDOW + 1, season + 1) if t >= v1.FIRST_SEASON]
     df = prepare(load(seasons))
     score = (df["season"] == season).to_numpy()
     inputs = [c for c in INPUTS if df[c].notna().any()]     # arm angle, spin axis: 2020 on
-    out = v1.pitcher_seasons(df[score], v1.grades(df, score, inputs=inputs, y=target(df)))
+    pred = v1.grades(df, score, inputs=inputs, y=target(df))
+    out = v1.pitcher_seasons(df[score], pred)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    PITCHES_OUT.mkdir(parents=True, exist_ok=True)
+    df[score][PITCH_KEEP].assign(pitching=pred["pitching"].to_numpy(),
+                                 stuff=pred["stuff"].to_numpy()).to_parquet(
+        PITCHES_OUT / f"season={season}.parquet")
     out.to_parquet(OUT_DIR / f"season={season}.parquet")
     log.info("v2: graded %d pitchers for %d (fitted on %s)", len(out), season, seasons)
     return out
