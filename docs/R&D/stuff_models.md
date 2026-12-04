@@ -102,3 +102,18 @@ more, and version 2's physics changes nothing. Tabled, with two routes left for 
   who have no MLB pitches, get a grade; only 2024-26 can be scored.
 * **Recent form**: grades from part of a season (last ~500 pitches, recency-weighted, late fade),
   which needs per-pitch grades saved with dates.
+
+## Recent-window grades (2026-12-04)
+
+`scripts/eval_recent_grades.py` tests grades over part of a season. It uses the v2 per-pitch out-of-fold grades, saved under `pitch_value_v2/pitches/`. Each window is added to the full-season grade as window minus full, and the target is the season after.
+
+| Target (next season) | Full-season R² | Best window | Added R² | t |
+|---|---|---|---|---|
+| Stuff grade | 0.537 | recency-weighted stuff (half-life 500) | +0.006 | +5.5 |
+| Strikeout rate | 0.255 | last 1,000 pitches, stuff | +0.004 | +3.8 |
+| Walk rate | 0.026 | August on, whole grade | +0.0075 | −4.9 (fewer walks) |
+| Frontier rate error (30+ IP) | 0.003 | August on, stuff | +0.003 | +3.4 |
+
+- Late-season form carries forward; there is no sign of fatigue reverting.
+- It is the one grade signal the frontier doesn't already absorb, but it is a very small share of the rate error.
+- Candidate inputs: stuff decay − full, and August on − through May. Expect a tie at most.
