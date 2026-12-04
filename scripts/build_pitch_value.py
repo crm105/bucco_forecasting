@@ -1,4 +1,5 @@
 """Grade pitcher-seasons with the pitch-value model (bucco.models.ml.pitch_value.build).
+For version 2 (production), prefer `bucco grade-pitches`, which also records the model version.
 
 Waits for each season's pitches and those of the WINDOW - 1 seasons before it to be saved,
 then grades it; skips seasons already graded unless --rebuild.

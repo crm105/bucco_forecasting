@@ -19,6 +19,7 @@ data/snapshots/preseason_projections.parquet
 
 # New project: data that can be downloaded again, and build output.
 data/cache/
+data/grades/
 data/*.duckdb
 data/*.duckdb.wal
 data/manifest.jsonl

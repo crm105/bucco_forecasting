@@ -12,6 +12,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # dbt reads the same variable, so both always point at the same data folder.
 DATA_DIR = Path(os.environ.get("BUCCO_DATA_DIR", REPO_ROOT / "data")).resolve()
 CACHE_DIR = DATA_DIR / "cache"
+# derived data that is slow to rebuild (pitch grades): kept out of the cache, still not in git
+GRADES_DIR = DATA_DIR / "grades"
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
 MANUAL_DIR = DATA_DIR / "manual"
 MANIFEST_PATH = DATA_DIR / "manifest.jsonl"

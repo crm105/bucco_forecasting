@@ -33,18 +33,25 @@ every adjustment uses those seasons only.
 
 from __future__ import annotations
 
+import json
 import logging
 
 import numpy as np
 import pandas as pd
 
-from bucco.config import CACHE_DIR
+from bucco.config import GRADES_DIR
 from bucco.extract.savant_pitches import PITCHES_DIR
 from bucco.models.ml import pitch_value as v1
 
 log = logging.getLogger(__name__)
 
-OUT_DIR = CACHE_DIR / "derived" / "pitch_value_v2"
+# Grades live outside the cache: a season takes about 10 minutes to grade. VERSIONS records the
+# MODEL_VERSION each season was graded with; bump MODEL_VERSION whenever the grading changes
+# (inputs, target, fitting) and `grade` regrades every season, so the improvement reaches the
+# pitcher inputs built from these grades (recent_form, the pv2 inputs).
+MODEL_VERSION = "2.0"
+OUT_DIR = GRADES_DIR / "pitch_value_v2"
+VERSIONS = OUT_DIR / "versions.json"
 COLUMNS = [*v1.COLUMNS, "vx0", "vy0", "vz0", "ax", "ay", "az", "arm_angle", "spin_axis",
            "home_team", "batter", "game_date", "game_pk", "at_bat_number", "pitch_number"]
 PITCHES_OUT = OUT_DIR / "pitches"    # each graded pitch, for grades over part of a season
@@ -200,3 +207,41 @@ def build(season: int) -> pd.DataFrame:
 
 def load_grades() -> pd.DataFrame:
     return v1.load_grades(OUT_DIR)
+
+
+def _versions() -> dict[str, str]:
+    return json.loads(VERSIONS.read_text()) if VERSIONS.exists() else {}
+
+
+def stale(season: int) -> bool:
+    """Not graded, half graded (no per-pitch file) or graded by another MODEL_VERSION."""
+    return (not (OUT_DIR / f"season={season}.parquet").exists()
+            or not (PITCHES_OUT / f"season={season}.parquet").exists()
+            or _versions().get(str(season)) != MODEL_VERSION)
+
+
+def gradable() -> list[int]:
+    """Seasons whose pitches are saved (savant_pitches), from version 1's FIRST_SEASON."""
+    return sorted(int(p.stem.split("=")[1]) for p in PITCHES_DIR.glob("season=*.parquet")
+                  if int(p.stem.split("=")[1]) >= v1.FIRST_SEASON)
+
+
+def grade(seasons=None, rebuild: bool = False) -> list[int]:
+    """Grade each season in `seasons` (default: every gradable one) that is stale, or all of
+    them if `rebuild`; returns the seasons graded. A season needs its own pitches and those of
+    the WINDOW - 1 seasons before it."""
+    have = set(gradable())
+    done = []
+    for season in sorted(seasons or have):
+        if not (rebuild or stale(season)):
+            continue
+        need = [t for t in range(max(v1.FIRST_SEASON, season - v1.WINDOW + 1), season + 1)]
+        if not set(need) <= have:
+            log.warning("v2: cannot grade %d, pitches missing for %s", season,
+                        sorted(set(need) - have))
+            continue
+        build(season)
+        versions = _versions() | {str(season): MODEL_VERSION}
+        VERSIONS.write_text(json.dumps(dict(sorted(versions.items())), indent=1))
+        done.append(season)
+    return done

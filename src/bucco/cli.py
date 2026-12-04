@@ -120,6 +120,11 @@ def _extract(args: argparse.Namespace) -> None:
     if args.target == "savant-pitches":            # large; not part of "all"
         savant_pitches.extract_pitches(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
+    if args.target == "savant-minor-pitches":      # large; not part of "all"
+        from bucco.extract import savant_minor_pitches
+
+        savant_minor_pitches.extract_minor_pitches(
+            seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
     if args.target in ("projections", "all"):
         projections.extract_projections()
     if args.target in ("player-projections", "all"):
@@ -218,6 +223,14 @@ def _evaluate(args: argparse.Namespace) -> None:
         print(table.to_string(**fmt), "\n")
 
 
+def _grade_pitches(args: argparse.Namespace) -> None:
+    from bucco.models.ml import pitch_value_v2
+
+    done = pitch_value_v2.grade(args.seasons, rebuild=args.rebuild)
+    print(f"Graded {done}" if done else "All seasons graded and current "
+          f"(model version {pitch_value_v2.MODEL_VERSION})")
+
+
 def _fit_ml(args: argparse.Namespace) -> None:
     """Fit the learned player models walk-forward, print their player-level holdout accuracy
     against the production fits, write SHAP plots and save their predictions."""
@@ -230,6 +243,10 @@ def _fit_ml(args: argparse.Namespace) -> None:
     weights = mlr.production_weights()
     prods = {f: mlr.production_predictions(f) for f in ("pitchers", "hitters")
              if f in args.targets}
+    if "pitchers" in args.targets and "recent_form" in pitchers.PRODUCTION_EXTRA:
+        from bucco.models.ml import pitch_value_v2
+
+        pitch_value_v2.grade()          # only seasons missing or graded by an older model
     for family, module in (("pitchers", pitchers), ("hitters", hitters)):
         if family not in args.targets:
             continue
@@ -358,6 +375,12 @@ def main(argv: list[str] | None = None) -> None:
                                       "request per day (about 100 MB a season; not in 'all')")
     pitches.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     pitches.add_argument("--refresh", action="store_true", help="fetch again even if saved")
+    mpitches = targets.add_parser("savant-minor-pitches",
+                                  help="minor-league Statcast pitch-by-pitch data from Baseball "
+                                       "Savant: Triple-A and Single-A Florida State League, from "
+                                       "2021 (not in 'all')")
+    mpitches.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
+    mpitches.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     psplits = targets.add_parser("mlb-player-splits",
                                  help="players' home/road and batter-side splits, for park "
                                       "factors by side (three requests per season)")
@@ -479,6 +502,14 @@ def main(argv: list[str] | None = None) -> None:
     ev.add_argument("--first-season", type=int, default=2012,
                     help="first season scored (default 2012)")
     ev.set_defaults(func=_evaluate)
+
+    gp = commands.add_parser("grade-pitches",
+                             help="grade pitches with the stuff model (pitch_value v2) for "
+                                  "seasons not yet graded or graded by an older model version, "
+                                  "into data/grades (fit-ml runs this first)")
+    gp.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
+    gp.add_argument("--rebuild", action="store_true", help="regrade even if current")
+    gp.set_defaults(func=_grade_pitches)
 
     fml = commands.add_parser("fit-ml",
                               help="fit the learned player models (pitcher rates and innings, "
