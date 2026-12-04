@@ -304,3 +304,22 @@ The frontier's team pitching error (actual innings, 2015–26, 330 team-seasons)
   - Walks: about 0.
 - **Wins:** actual wins beyond actual neutral WAR show no park link (−0.01), and the wins error shows −0.07. The conversion doesn't need a park re-correction, because a park scales both runs scored and runs allowed.
 - **Untested:** park × pitcher-type fit, for example an organization building a staff suited to its park. Neutral factors are league averages, so that would show up as organization effect.
+
+### Park × pitcher type: nothing (2026-12-04)
+
+`scripts/diagnose_park_staff_fit.py` uses each pitcher's type from his previous three seasons: fly-ball share and strikeout rate. That type is interacted with his main team's home-run park factor, and with its change for movers (1,236 of 4,002 pitcher-seasons).
+
+| Test | Result |
+|---|---|
+| Fly-ball share × park HR factor | t +0.9 |
+| Fly-ball share × change in park, movers | t −0.4 |
+| Strikeout rate × change in park, movers | t +1.1 |
+| Staff fly-ball share × park, team level | t −0.4 |
+| Staff strikeout rate × park, team level | t +1.5 |
+
+Parks don't hide a type-specific bias.
+
+**Side finding: strikeout rate is under-weighted.**
+- **Per pitcher:** with his own projection held fixed, his prior strikeout rate predicts his error (t +4.7, R² about 0.005). The projection's own coefficient is −0.14 (t −3.8), so high-strikeout pitchers beat their projections.
+- **At team level, with actual innings:** staff strikeout rate looks strong (t 5.1, R² 0.08) and absorbs projected pitching. With projected-innings weights, it is collinear with projected pitching (t 0.5 once that is included). The actual-innings version is partly selection, since pitchers having good seasons get more innings.
+- **Candidate model-level check:** pitcher rate calibration by strikeout-rate bin. Trees flatten extremes, so the best strikeout pitchers could be shrunk too far.
