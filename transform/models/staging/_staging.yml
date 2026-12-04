@@ -410,3 +410,18 @@ models:
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [season, mlbam_id, player_group, half]
+
+  - name: stg_savant__arsenal
+    description: >
+      Statcast pitch arsenals, typed: per season and pitcher, usage, speed, spin, horizontal and
+      induced vertical break for ten pitch types, and arm angle (from 2020), from 2015.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: '{{ doc("season") }}'
+        data_tests: [not_null]
+      - name: mlbam_id
+        description: MLB Advanced Media player id.
+        data_tests: [not_null]

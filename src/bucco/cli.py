@@ -10,6 +10,7 @@
     bucco extract mlb-half-splits [--seasons 2024 2025] [--refresh]
     bucco extract mlb-role-splits [--seasons 2024 2025] [--refresh]
     bucco extract savant [--seasons 2024 2025] [--refresh]
+    bucco extract savant-pitches [--seasons 2015] [--refresh]
     bucco extract mlb-rosters [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-batting [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-pitching [--seasons 2024 2025] [--refresh]
@@ -58,6 +59,7 @@ from bucco.extract import (
     player_projections,
     projections,
     savant,
+    savant_pitches,
 )
 from bucco.models import FRONTIER, REGISTRY
 from bucco.report import data as report_data
@@ -112,6 +114,11 @@ def _extract(args: argparse.Namespace) -> None:
         savant.extract_players(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
         savant.extract_fielding(
+            seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
+        savant.extract_arsenal(
+            seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
+    if args.target == "savant-pitches":            # large; not part of "all"
+        savant_pitches.extract_pitches(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
     if args.target in ("projections", "all"):
         projections.extract_projections()
@@ -342,10 +349,15 @@ def main(argv: list[str] | None = None) -> None:
     splits.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     sav = targets.add_parser("savant",
                              help="Statcast season leaderboards from Baseball Savant: contact "
-                                  "quality, plate discipline, sprint and pitch speed (from "
-                                  "2015) and fielding run value (from 2016)")
+                                  "quality, plate discipline, sprint and pitch speed, pitch "
+                                  "arsenals (from 2015) and fielding run value (from 2016)")
     sav.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     sav.add_argument("--refresh", action="store_true", help="fetch again even if saved")
+    pitches = targets.add_parser("savant-pitches",
+                                 help="Statcast pitch-by-pitch data from Baseball Savant, one "
+                                      "request per day (about 100 MB a season; not in 'all')")
+    pitches.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
+    pitches.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     psplits = targets.add_parser("mlb-player-splits",
                                  help="players' home/road and batter-side splits, for park "
                                       "factors by side (three requests per season)")

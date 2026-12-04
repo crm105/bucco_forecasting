@@ -775,3 +775,24 @@ models:
       - name: season
         description: Target season.
         data_tests: [not_null]
+
+  - name: ml_arsenal_features
+    description: >
+      Pitch-group arsenal inputs for the pitcher models, one row per target season and pitcher:
+      each group's (fastball, breaking, offspeed) usage share and its speed, spin and movement
+      against the season's pitches of that group, breaking and offspeed gaps from the primary
+      fastball, arm angle and number of pitch types; last season and the one before (ar1_,
+      ar2_), the PA-weighted three-season average (aravg_), the change (ard_) and a shrunk
+      5/4/3 average (ars300_). From target season 2016.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id]
+    columns:
+      - name: season
+        description: Target season.
+        data_tests: [not_null]
+      - name: aravg_fb_use
+        data_tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1.01      # Savant's usages are rounded

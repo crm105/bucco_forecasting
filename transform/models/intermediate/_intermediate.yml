@@ -201,3 +201,23 @@ models:
     data_tests:
       - dbt_utils.unique_combination_of_columns:
           combination_of_columns: [season, mlbam_id, player_group]
+
+  - name: int__pitch_arsenal
+    description: >
+      Pitch arsenals, one row per season, pitcher and pitch type thrown: group, arm-side break,
+      and speed, spin and break against the season's league (z_*) and the season's pitches of
+      the same group (gz_*), the gaps from his primary fastball (d_*) and arm angle against the
+      season. Inputs to the arsenal features of docs/R&D/pitcher_embedding.md.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [season, mlbam_id, pitch_type]
+    columns:
+      - name: pitch_group
+        data_tests:
+          - accepted_values:
+              values: [fastball, breaking, offspeed]
+      - name: usage
+        data_tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1.01

@@ -80,12 +80,13 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
     return framing.features()
 
 
-def features(model: str, marcel: bool = False, extra=()) -> list[str]:
+def features(model: str, marcel: bool = False, stuff=(), extra=()) -> list[str]:
     """Inputs of "rate" or "innings", with Marcel's (MARCEL; rate: his rate and start share) if
-    `marcel`, and the optional inputs in `extra` (EXTRA)."""
+    `marcel`, the arsenal inputs named in `stuff` (features.STUFF) and the optional inputs in
+    `extra` (EXTRA)."""
     base = RATE_FEATURES if model == "rate" else INNINGS_FEATURES
     more = (["marcel_fip9", "start_share"] if model == "rate" else MARCEL) if marcel else []
-    return base + more + extra_names(extra)
+    return base + more + fx.stuff_features(stuff) + extra_names(extra)
 
 
 def marcel_inputs(path=DUCKDB_PATH) -> pd.DataFrame:
@@ -100,7 +101,7 @@ def marcel_inputs(path=DUCKDB_PATH) -> pd.DataFrame:
                          "pipe": p["ip"]}).drop_duplicates(["season", "mlbam_id"])
 
 
-def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None,
+def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None, stuff=(),
            extra: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(rate rows: everyone in marts.ml_pitcher_features, target y = MLB runs per 9, weight vol =
     MLB innings; innings rows: pitchers on an Opening Day 40-man roster from 2009, target y = MLB
@@ -109,7 +110,7 @@ def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None,
     with duckdb.connect(str(path), read_only=True) as con:
         status = con.sql("select season, mlbam_id, il_group "
                          "from marts.player_preseason_status").df()
-    f = fx.load("pitcher", path)
+    f = fx.load("pitcher", path, stuff)
     if marcel is not None:
         f = f.merge(marcel, on=["season", "mlbam_id"], how="left")
     if extra is not None:
@@ -159,28 +160,51 @@ def innings_rows(rows: pd.DataFrame, runs9: pd.DataFrame) -> pd.DataFrame:
     return roster_context(rows)
 
 
+def _walk(train: pd.DataFrame, predict: pd.DataFrame, feats: list[str], targets,
+          centered: bool, models: dict, arch: dict[int, pd.DataFrame] | None) -> pd.DataFrame:
+    """walk_forward; with archetype inputs (`arch`: target season -> arsenal.by_target frame),
+    one target season at a time, its training and prediction rows given that season's
+    archetypes (fitted on the seasons before it)."""
+    if arch is None:
+        return walk_forward(train, predict, feats, targets, centered, models=models)
+    out = []
+    key = ["season", "mlbam_id"]
+    for t in targets:
+        a = arch[t]
+        tr = train[train["season"] < t].merge(a, on=key, how="left")
+        pr = predict[predict["season"] == t].merge(a, on=key, how="left")
+        out.append(walk_forward(tr, pr, feats, [t], centered, models=models))
+    return pd.concat(out, ignore_index=True)
+
+
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
-                 extra=()) -> pd.DataFrame:
+                 stuff=(), extra=()) -> pd.DataFrame:
     """Fit both models walk-forward (rate for every season from 2009, innings from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
     (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
     .attrs: "scores", "rows", "rate" and "models" (rate, innings: target season -> fitted
-    model). `extra`: optional inputs (EXTRA), for experiments."""
-    rate, inn = frames(path, marcel_inputs(path) if marcel else None, extra_frame(extra))
+    model). `stuff`: arsenal inputs to add (features.STUFF); archetypes are fitted per target
+    season (`_walk`). `extra`: optional inputs (EXTRA), for experiments."""
+    rate, inn = frames(path, marcel_inputs(path) if marcel else None, stuff, extra_frame(extra))
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN["innings"], upcoming + 1) if t not in SHORTENED]
     targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
     rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] >= MIN_RATE_IP)
                       & rate["y"].notna()]
+    arch = None
+    if "archetypes" in stuff:
+        from bucco.models.ml import arsenal
+
+        log.info("Fitting arsenal archetypes for each target season")
+        arch = arsenal.by_target(rate_targets, path)
     log.info("Fitting pitcher rates")
     models = {"rate": {}, "innings": {}}
-    runs9 = walk_forward(rate_train, rate, features("rate", marcel, extra), rate_targets, True,
-                         models=models["rate"])
+    runs9 = _walk(rate_train, rate, features("rate", marcel, stuff, extra), rate_targets, True,
+                  models["rate"], arch)
     inn = innings_rows(inn, runs9)
     log.info("Fitting pitcher innings")
-    ip = walk_forward(inn[inn["y"].notna()], inn, features("innings", marcel, extra), targets,
-                      False,
-                      models=models["innings"])
+    ip = _walk(inn[inn["y"].notna()], inn, features("innings", marcel, stuff, extra), targets,
+               False, models["innings"], arch)
     ip["pred"] = ip["pred"].clip(lower=0.0)
     scored = rate[(rate["vol"] >= MIN_RATE_IP) & (rate["season"] >= FIRST_PREDICTED)]
     scores = {"rate": score(runs9, scored, centered=True,

@@ -1,0 +1,104 @@
+# Stuff models: a homebrew pitch-value model (2026-12-02 to 12-03)
+
+## Why
+
+The arsenal inputs ([pitcher_embedding.md](pitcher_embedding.md)) describe what a pitcher
+throws: mix, and speed and movement against the league. They did not help, even for pitchers
+with thin MLB history. A stuff model is different: it maps a pitch's physics to the outcome a
+pitch like it gets (whiffs, run value). It answers "is his sinker better or worse than sinkers
+like it", which the archetype shape inputs (`aq_`, distances from the archetype centre) do not.
+
+## Homebrew or public?
+
+Public stuff models (FanGraphs Stuff+, PitchingBot, others) share one recipe: pitch physics plus
+differences from the pitcher's fastball, fed to a gradient-boosted model of run value or whiff
+probability, using the same public Statcast pitches. The data, not the method, sets the
+ceiling, so a homebrew model would be about as good as theirs as a pitch metric, not much
+better (rough odds of clearly beating it: 10-20%; of matching it: 70-80%).
+
+Where homebrew could still beat a public model for us:
+
+* **No look-ahead.** Fitted walk-forward, so backtests stay honest (see below).
+* **Trained for prediction.** Choose the target and inputs by how well they predict the next
+  season, not by how well they describe the pitch.
+* **Minor leagues.** Triple-A pitch tracking is public from 2023. A model fitted on MLB pitches
+  and applied to Triple-A gives debutants a stuff grade. These pitchers have no MLB arsenal
+  data at all, which is the group the arsenal test could not reach.
+* **Outputs by pitch type, plus location.** A grade per pitch and a command grade (zone and
+  edge rate given the count), not one number.
+
+Cost: pitch-level Statcast, about 700,000 pitches a season (about 8 million since 2015). That
+means a few hours of extraction and a few GB of parquet; LightGBM fits it on a laptop.
+
+## What was built
+
+Public Stuff+ was dropped (its fitted weights and revised values see later seasons; see the
+first version of this note in git history). Instead, a joint model of each pitch's physics,
+location and count, in the spirit of Pitching+:
+
+* **Data**: Savant pitch-by-pitch, 2015-2026, about 715,000 pitches a season, 1.1 GB
+  (`bucco extract savant-pitches`; `src/bucco/extract/savant_pitches.py`).
+* **Version 1** (`src/bucco/models/ml/pitch_value.py`): speed, spin, arm-side and vertical
+  movement, release side, height and extension (each against its season's league, since
+  tracking moved from PITCHf/x to TrackMan in 2017 and Hawk-Eye in 2020), gaps from the primary
+  fastball, batter side, plate location and count. Target: runs saved per pitch, count-neutral,
+  balls in play charged their exit speed and angle average. Gradient-boosted, out of fold by
+  pitcher; season s graded by a model fitted on s-2 to s. Grades per pitcher-season: joint value
+  per 100 pitches and its stuff part (the same pitch at league locations) and location part,
+  overall and for fastballs, breaking balls and offspeed.
+* **Version 2** (`pitch_value_v2.py`): adds vertical and horizontal approach angle, arm angle
+  (2020+), seam-shifted wake (spin axis minus the movement-implied axis, 2020+), release
+  consistency, gaps to every other pitch, arsenal spread; physics and target adjusted for the
+  park, target adjusted for the batter.
+* **Inputs** by target season: last season, the pitch-weighted three-season average and that
+  average shrunk by 500 pitches (`pitch_value.features`; options `pitch_value`, `pv_groups`,
+  `pv2`). No grade uses a pitch thrown after its season.
+
+## Results
+
+**The grades are a real, stable skill.** Season-to-season correlation for pitchers with 300+
+pitches both seasons: stuff part 0.79, joint 0.68, location 0.56 (version 1).
+
+**They describe and predict, but the frontier already knows it** (`scripts/eval_pitch_value_premise.py`;
+runs per 9, IP-weighted, season-centered, 2016-2026 without 2020; R-squared on held-out halves
+of pitchers; version 1, version 2 within 0.01):
+
+| Predictors | R2 |
+| --- | --- |
+| Same season: joint value | 0.26 |
+| Same season: stuff part / location part | 0.16 / 0.05 |
+| Next season: last season's runs per 9 | 0.16 |
+| Next season: last season's grades | 0.14 |
+| Next season: both | 0.21 |
+| Frontier | 0.239 |
+| Frontier + grades | 0.241 |
+
+**Single correction on the frontier, by target season** (`eval_pitch_value_residual.py`;
+correlation of the joint value with the frontier's error):
+
+| Target | 2016 | 2017 | 2018 | 2019 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| v1 | +0.09 | +0.21 | +0.01 | +0.01 | +0.17 | -0.01 | -0.02 | +0.04 | -0.04 | +0.10 |
+| v2 | +0.09 | +0.18 | -0.01 | +0.01 | +0.15 | -0.05 | +0.01 | +0.04 | -0.02 | +0.13 |
+
+Grades by pitch group were worse than the overall grade in every season (`eval_pitch_value_groups.py`).
+
+**As inputs to the frontier pitcher fits** (`eval_pitcher_arsenal.py`, frontier cached):
+
+| Runs per 9 RMSE | frontier | pitch_value | pv_groups | pv2 |
+| --- | --- | --- | --- | --- |
+| 2012-26 | 0.761 | 0.760 | 0.761 | 0.762 |
+| 2016-26 | 0.786 | 0.785 | 0.786 | 0.787 |
+| 2022-26 | 0.776 | 0.777 | 0.778 | 0.776 |
+| 1-100 prior MLB IP | 0.845 | 0.842 | 0.842 | 0.846 |
+| 23 and younger | 0.904 | 0.902 | 0.900 | 0.900 |
+| Innings RMSE / WAR-weighted | 36.12 / 0.469 | 36.06 / 0.468 | 36.23 / 0.471 | 36.18 / 0.471 |
+
+Not adopted. MLB pitch grades measure the skill the frontier already has from multi-season
+results, strikeout and walk rates and velocity; neither a correction nor model inputs find
+more, and version 2's physics changes nothing. Tabled, with two routes left for later:
+
+* **Minor-league grades**: apply the MLB model to Triple-A pitches (Savant, 2023+) so debutants,
+  who have no MLB pitches, get a grade; only 2024-26 can be scored.
+* **Recent form**: grades from part of a season (last ~500 pitches, recency-weighted, late fade),
+  which needs per-pitch grades saved with dates.
