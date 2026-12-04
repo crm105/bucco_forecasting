@@ -7,7 +7,8 @@ pitches) minus his full-season stuff grade, each shrunk to league average (0) by
 in the season than over all of it. With his pitches graded (rf_n).
 
 Inputs for target season t come from the last season before t with grades (2020 has none), so
-nothing after the season before is used. HALF_LIFE 250 was the best window across targets for
+nothing after the season before is used: a forecast for t needs season t-1 graded
+(scripts/build_pitch_value.py --version 2). HALF_LIFE 250 was the best window across targets for
 starters and relievers alike (scripts/scan_recent_windows.py).
 """
 
@@ -37,8 +38,13 @@ def features() -> pd.DataFrame:
     """season (the target), mlbam_id and FEATURES."""
     from bucco.models.ml import pitch_value_v2 as v2
 
+    files = sorted(v2.PITCHES_OUT.glob("season=*.parquet"))
+    if not files:
+        raise FileNotFoundError(
+            f"no per-pitch grades in {v2.PITCHES_OUT}: run "
+            "`uv run python scripts/build_pitch_value.py --version 2` for the seasons needed")
     rows = []
-    for f in sorted(v2.PITCHES_OUT.glob("season=*.parquet")):
+    for f in files:
         p = pd.read_parquet(f, columns=["season", "mlbam_id", "game_date", "game_pk",
                                         "at_bat_number", "pitch_number", "stuff"])
         s = int(p["season"].iloc[0])

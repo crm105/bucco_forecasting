@@ -58,9 +58,11 @@ INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
 EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form")  # optional, for experiments
-# the optional inputs in the production fit: staff context, adopted 2026-12-04 (team pitching
+# the optional inputs in the production fit, adopted 2026-12-04: staff context (team pitching
 # WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins tied; docs/R&D/staff_effect.md)
-PRODUCTION_EXTRA = ("org_error", "staff_ip")
+# and late-season stuff (rate RMSE 0.7868 to 0.7862, a tie, kept so better stuff grades carry
+# through; docs/R&D/stuff_models.md). recent_form needs pitch_value v2's per-pitch grades.
+PRODUCTION_EXTRA = ("org_error", "staff_ip", "recent_form")
 
 
 def extra_names(extra=()) -> list[str]:
