@@ -22,6 +22,19 @@ Status: open research question, worth a deeper study outside the forecast. The f
   by preseason roster and past innings carry much less: with both in, +0.87 and −0.47.
   - Weighting by projected innings (`staff_ip`) gets part of the way: +0.28, against +0.20 for
     the past-innings weighting.
+- **Pitching only.** Hitters, measured the same way (frontier out-of-sample projections, actual
+  playing time, 2012–26), don't show it:
+
+  | | Hitting | Pitching |
+  |---|---|---|
+  | Next-season correlation of team error | +0.04 | +0.24 |
+  | Held-out RMSE using last season's error (wins) | 4.96 → 4.97 | 4.11 → 4.01 |
+  | Team slope | 1.12 | 1.44 |
+  | Teammates coefficient, per player | +0.17 (se 0.06) | +0.49 (se 0.07) |
+
+  - Hitters have a smaller within-season teammate effect that doesn't persist.
+  - Anything common to both (data, park adjustment, run scoring) is unlikely to be the cause.
+    That points to something specific to pitching: development, coaching, catching or usage.
 - **Not trades.** In the actual-innings metric, in-season arrivals throw 10% of innings and
   carry about 12% of the error variance. Stayers carry 81%. Source:
   `scripts/diagnose_trade_flow.py`.
