@@ -220,6 +220,31 @@ References:
   part (sequencing, hitters guessing) can't be measured from outcomes; the injury study is the
   remaining test for it.
 
+**Components and organization development (2026-12-04, `scripts/diagnose_org_development.py`):**
+- *Persistent error is in strikeouts and walks, not home runs.* Team surprise against each
+  pitcher's own prior rates:
+
+  | Component | Share of variance | Corr with frontier error | Next-season corr |
+  |---|---|---|---|
+  | Strikeouts | 0.31 | +0.72 | +0.34 |
+  | Walks | 0.18 | +0.56 | +0.36 |
+  | Home runs | 0.46 | +0.80 | +0.11 |
+
+  Home runs are the largest piece but mostly luck.
+- *Stuff development explains the season but isn't an organization trait.*
+  - Teams whose pitchers gained stuff (pitch_value v2) or fastball speed, net of aging, beat
+    their projection that season (corr +0.25 / +0.24).
+  - An organization's gains don't persist (−0.01 / −0.04 next season) and don't predict next
+    season's frontier error (−0.02 / 0.00), for stayers or arrivals alike.
+- *No better lag than the one adopted:* last season's strikeout, walk or combined surprise
+  predicts the frontier's error no better than last season's total (held-out RMSE 4.222 → about
+  4.20 at best).
+- *Reading:* what persists is strikeout and walk outcomes, not stuff gains. That points to
+  approach and usage (pitch mix, zone strategy, sequencing) more than physical development. The
+  part predictable before the season looks largely used up by `org_error`. The rest is
+  development during the season, which only in-season data can see; recent-window pitch grades
+  are the candidate.
+
 **Link to the staff effect.** A clear catcher effect would explain part of the shared
 within-team error, because one regular catcher touches the whole staff. It would also suggest a
 model input, catcher continuity, that our earlier framing input missed (that input measured
