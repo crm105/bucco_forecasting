@@ -42,7 +42,7 @@ import numpy as np
 import pandas as pd
 
 from bucco.models import depth_chart as dc
-from bucco.models import depth_credit
+from bucco.models import depth_credit, org_effect
 from bucco.models.base import GAMES, LUCK_SD, forecast_frame, residual_sd
 from bucco.models.schedule import schedule_adjusted
 
@@ -102,6 +102,9 @@ class PlayerData:
     depth_credit: WAR per replacement-level pitching inning by season and team_id
     (bucco.models.depth_credit.credit: season, team_id, war_per_ip), credited to each team's
     placeholder innings; None: they stay at 0 WAR.
+    org_effect: WAR per pitching inning by season and team_id (bucco.models.org_effect.table:
+    season, team_id, war_per_ip), credited to every inning a team's pitchers are allocated;
+    None: no organization effect.
     """
 
     def __init__(self, batters: pd.DataFrame, pitchers: pd.DataFrame,
@@ -117,7 +120,8 @@ class PlayerData:
                  injury_probs: pd.DataFrame | None = None,
                  sim_cap: float | None = None,
                  rates: dict[str, pd.DataFrame] | None = None,
-                 depth_credit: pd.DataFrame | None = None) -> None:
+                 depth_credit: pd.DataFrame | None = None,
+                 org_effect: pd.DataFrame | None = None) -> None:
         if playing_time not in PLAYING_TIME:
             raise ValueError(f"playing_time must be one of {PLAYING_TIME}, not {playing_time!r}")
         self.source = source
@@ -135,6 +139,7 @@ class PlayerData:
         self.sim_cap = sim_cap
         self.rates = rates or {}
         self.depth_credit = depth_credit
+        self.org_effect = org_effect
         self.sim_sd: dict[int, pd.Series] = {}     # team WAR sd over injury draws, by season
         # mean playing time by position (batting) and pool (pitching) over the injury draws
         self.sim_allocations: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}
@@ -223,6 +228,8 @@ class PlayerData:
         pit = pit_players.groupby("team_id")["war"].sum()
         if self.depth_credit is not None:
             pit_players, pit = depth_credit.apply(pit_players, pit, self.depth_credit, season)
+        if self.org_effect is not None:
+            pit_players, pit = org_effect.apply(pit_players, pit, self.org_effect, season)
         self._players[(season, as_of)] = {"batting": bat_players, "pitching": pit_players}
         if lev is not None:
             pit = pit.add(lev, fill_value=0.0)
@@ -277,6 +284,8 @@ class PlayerData:
         pit = res["pit"]
         if self.depth_credit is not None:
             pitching, pit = depth_credit.apply(pitching, pit, self.depth_credit, season)
+        if self.org_effect is not None:
+            pitching, pit = org_effect.apply(pitching, pit, self.org_effect, season)
         self._players[(season, as_of)] = {
             "batting": players["batting"].groupby(["team_id", "mlbam_id"], as_index=False)
             [["pa", "war"]].sum(),

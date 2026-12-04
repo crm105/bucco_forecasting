@@ -261,7 +261,7 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=Non
 
 
 def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
-                 depth: bool = False, pitcher_preds=None):
+                 depth: bool = False, pitcher_preds=None, org: bool = False):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
     batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; anyone
@@ -270,7 +270,9 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
     Steamer and ZiPS mean (`impute_no_history`); `depth`: each team's replacement-level
     innings valued by its organization's projected depth (bucco.models.depth_credit);
     `pitcher_preds`: another saved pitcher fit (a `pitchers.fit_and_save` output path, with its
-    _rate_all file) in place of the production one, for experiments."""
+    _rate_all file) in place of the production one, for experiments; `org`: a team-level
+    organization pitching effect from that fit's persistent team error
+    (bucco.models.org_effect)."""
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
     from bucco.models.depth_chart_model import PlayerData
@@ -294,12 +296,19 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
         from bucco.models import depth_credit
 
         credit = depth_credit.credit(rates["pitching"], path)
+    org_table = None
+    if org:
+        from bucco.models import org_effect
+        from bucco.models.ml import pitchers as mlp
+
+        org_table = org_effect.table(mlp.load_rate_all(pitcher_preds or mlp.PREDICTIONS_OWN),
+                                     path)
     return PlayerData(batters, pitchers, positions, source="learned", playing_time="optimized",
                       matchups=matchups, pitcher_playing_time="optimized",
                       optimizer_options=_optimizer_options(True, lo.DH_AGE_CREDIT, None),
                       injury_sims=injury_sims, leverage=so.LEVERAGE,
                       injury_probs=injuries.load_predictions(injuries.PREDICTIONS_OWN),
-                      sim_cap=1.0, rates=rates, depth_credit=credit)
+                      sim_cap=1.0, rates=rates, depth_credit=credit, org_effect=org_table)
 
 
 def make_ml_il_sim_model():

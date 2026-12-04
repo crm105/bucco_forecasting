@@ -7,7 +7,7 @@ predictions in `pitchers.fit_and_save`'s layout, runs the wins backtest (saved u
 `ml_il_sim_depth.<variant>`, outside the registry), team WAR, and pickles the per-player
 projections to data/cache/derived/player_projections/.
 
-    uv run python scripts/backtest_pitcher_variants.py [--variants frontier org_staff]
+    uv run python scripts/backtest_pitcher_variants.py [--variants frontier org_staff] [--org]
 """
 
 from __future__ import annotations
@@ -41,11 +41,13 @@ def write_preds(variant: str):
     return out
 
 
-def factory(variant: str, preds):
+def factory(variant: str, preds, org: bool = False):
+    name = f"ml_il_sim_depth.{variant}" + (".org" if org else "")
+
     def make():
-        return DepthChartModel(load_ml_data(IL_SIMS, depth=True, pitcher_preds=preds),
-                               name=f"ml_il_sim_depth.{variant}")
-    return make
+        return DepthChartModel(load_ml_data(IL_SIMS, depth=True, pitcher_preds=preds, org=org),
+                               name=name)
+    return make, name
 
 
 def slope(err: pd.DataFrame, proj: pd.DataFrame, actual: pd.DataFrame) -> float:
@@ -60,14 +62,15 @@ def slope(err: pd.DataFrame, proj: pd.DataFrame, actual: pd.DataFrame) -> float:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--variants", nargs="*", default=["frontier", "org_staff"])
+    ap.add_argument("--org", action="store_true",
+                    help="add the team-level organization effect (bucco.models.org_effect)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     team_seasons, features = backtest.load_inputs()
     actual = team_war.load_actual()
     rows = {}
     for v in args.variants:
-        make = factory(v, write_preds(v))
-        name = f"ml_il_sim_depth.{v}"
+        make, name = factory(v, write_preds(v), args.org)
         seasons = [s for s in backtest.supported_seasons(make, team_seasons) if s >= FIRST]
         log.info("Backtesting %s", name)
         res = backtest.run_backtest(make, team_seasons, features, seasons=seasons)
@@ -82,7 +85,7 @@ def main() -> None:
             pickle.dump(players, f)
         w = metrics.by_model(res).iloc[0]
         tw = team_war.score(err)
-        rows[v] = {"wins RMSE": w["rmse"], "wins MAE": w["mae"],
+        rows[name] = {"wins RMSE": w["rmse"], "wins MAE": w["mae"],
                    "wins RMSE 2016-26": metrics.by_model(res, 2016).iloc[0]["rmse"],
                    "team WAR total": tw["total_rmse"], "team WAR batting": tw["batting_rmse"],
                    "team WAR pitching": tw["pitching_rmse"],
