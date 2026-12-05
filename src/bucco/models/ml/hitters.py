@@ -19,8 +19,10 @@ games, MLB PA, offense runs per 600 PA, strikeout, walk, home-run and stolen-bas
 and BABIP against the league, positional and baserunning runs per 600 MLB PA, the share in the
 minors and their level, injured-list days, stints and 60-day stints), totals and plain averages
 over 2 to 4 seasons, last season's second half, and Statcast (three seasons, their average and
-the latest change; from 2016). Unknown values (injured list before 2009, minor leagues before
-2006, Statcast before 2016) are left missing; the trees handle them.
+the latest change; from 2016). The offense model takes 25 pitch-level skills as single half-life
+estimates (bucco.models.ml.hitter_skills) in place of the per-season Statcast inputs of the 15
+measures they cover; the PA model keeps those. Unknown values (injured list before 2009, minor
+leagues before 2006, Statcast before 2016) are left missing; the trees handle them.
 
 `marcel=True` adds Marcel's offense, defense and WAR per 600 and our pipeline's PA as inputs
 (marcel_off600, marcel_def600, marcel_war600, pipe), for comparison only.
@@ -45,6 +47,7 @@ import pandas as pd
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
 from bucco.models.ml import features as fx
+from bucco.models.ml import hitter_skills
 from bucco.models.ml.core import OPENING_DAY, SHORTENED, opening_day, score, walk_forward
 
 log = logging.getLogger(__name__)
@@ -61,11 +64,14 @@ CONTEXT = ["ctx_q", "ctx_rank_team", "ctx_team_n", "ctx_role_share", "ctx_team_r
 MARCEL = ["marcel_off600", "marcel_def600", "marcel_war600", "pipe"]
 RATE_FEATURES = ["age", "season", *fx.history("batter")]
 PA_FEATURES = [*RATE_FEATURES, "ml_off600", *OPENING_DAY, *CONTEXT]
+# offense: the half-life skills in place of the per-season Statcast inputs they cover
+OFFENSE_FEATURES = [*[c for c in RATE_FEATURES if c not in hitter_skills.replaced(RATE_FEATURES)],
+                    *hitter_skills.FEATURES]
 
 
 def features(model: str, marcel: bool = False) -> list[str]:
     """Inputs of "offense" or "PA", with Marcel's (MARCEL; offense: its rate only) if `marcel`."""
-    base = RATE_FEATURES if model == "offense" else PA_FEATURES
+    base = OFFENSE_FEATURES if model == "offense" else PA_FEATURES
     extra = (["marcel_off600"] if model == "offense" else MARCEL) if marcel else []
     return base + extra
 
@@ -97,7 +103,7 @@ def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None
     f = fx.load("batter", path)
     if marcel is not None:
         f = f.merge(marcel, on=["season", "mlbam_id"], how="left")
-    rate = f.copy()
+    rate = f.merge(hitter_skills.features(), on=["season", "mlbam_id"], how="left")
     rate["y"] = rate["target_off_runs"] / rate["target_pa"].where(rate["target_pa"] > 0) * 600
     rate["vol"] = rate["target_pa"].fillna(0.0)
     rows = f[f["on_od_40"] & (f["season"] >= FIRST_TRAIN)].rename(columns={"od_team_id": "team_id"})

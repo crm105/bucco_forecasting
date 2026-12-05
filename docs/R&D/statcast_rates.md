@@ -181,3 +181,33 @@ The derived version's measured gain stands, but its explanation is open. Either 
 10 seasons, t −1.4), or the short derived half-lives matter because they carry recent form that
 the four seasons of box-score history (strikeout and walk rates, ISO, BABIP) do not, while ×3
 estimates overlap that long-run history. These fits cannot tell the two apart. ×3 not adopted.
+
+By season, offense RMSE change against current (2016–17 are zero: the trees have no seasons of
+the new inputs to learn from yet):
+
+| | 2018 | 2019 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|
+| Replace (derived) | +0.056 | −0.036 | +0.014 | −0.027 | −0.145 | −0.040 | +0.021 | −0.186 |
+| Replace ×3 | +0.067 | −0.079 | −0.014 | +0.362 | −0.163 | +0.172 | −0.086 | −0.195 |
+
+Both are better in 5 of 8 seasons and share the 2023 and 2026 gains; ×3's overall tie comes from
+2022 and 2024. With about 460 hitters a season, single seasons move by 0.1–0.2 on luck alone.
+
+**Adopted 2026-12-05: Replace at the derived half-lives** (bucco.models.ml.hitter_skills,
+HL_SCALE = 1), on its own gain, the 55 fewer inputs and the pathway (phase 2: pitch-expected
+skills, minor-league pitches).
+
+### To circle back: 2× half-lives and the 2020 season
+
+* **2×.** The skill check puts the best half-life at 2–4× for most skills, and ×3's offense loss
+  sits in two seasons. Refit Replace at ×2 (HL_SCALE = 2) against ×1. Before reading any single
+  season, measure how much a season moves from refitting alone (the fits are deterministic, so
+  by refitting on resampled hitters; 2022's +0.36 under ×3 may be the season's tuning landing
+  differently).
+* **2020.** The estimates keep 2020's events (only the half-life parameters leave 2020 out). That
+  season was 60 games with no minor leagues, expanded rosters, the universal DH and empty parks;
+  its skill readings are probably noisier than other seasons'. Short memory (×1) leans on 2020's
+  events for 2021 (+0.014 there), and longer memory (×3) carries them into 2022 (+0.362). 2024
+  (×3 +0.172) cannot be 2020, so this is at most part of the story. Test, decided before
+  fitting: ×1 and ×2, each with 2020's events kept and dropped (dropped: they neither count nor
+  age the estimate), scored by season, with 2021–22 read against the seed spread.
