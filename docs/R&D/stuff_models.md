@@ -149,6 +149,32 @@ The scan's R² of +0.003 is about what the fit returns: a 0.08% gain, half of se
 
 **Adopted anyway (2026-12-04)**, in `pitchers.PRODUCTION_EXTRA`, so that a better stuff model carries through to the pitcher models: recent form is built from the per-pitch grades, which `bucco grade-pitches` rebuilds whenever `pitch_value_v2.MODEL_VERSION` changes. Production refit: rate RMSE 2016–26 0.786 → 0.785, innings 36.08 → 36.12 (noise); team backtest wins RMSE 9.364 → 9.361.
 
+## Minor-league stuff: ceiling check, no signal (2026-12-05)
+
+Savant's minor-league Statcast (savant_minor_pitches: Triple-A fully tracked from 2023, about a
+third of 2022; Florida State League from 2021) gives pitch tracking for pitchers before MLB.
+Before building a stuff model for those pitches, `scripts/ceiling_milb_stuff.py` checked whether
+the raw ingredients of stuff in a pitcher's minor-league season (fastball speed and its 90th
+percentile, four-seam rise, whiffs per swing, swinging strikes, called strikes plus whiffs,
+chase and zone rates, hard-hit rate and expected wOBA on contact, centered by level) explain
+the frontier's rate error the next season, each target season held out in turn.
+
+| Inputs | No MLB innings the season before (116) | Some MLB innings (464) | All rated pitchers (2,354) |
+|---|---|---|---|
+| none: frontier RMSE | 0.884 | 0.790 | 0.775 |
+| swinging strikes | +0.8% | +0.2% | +0.1% |
+| swinging strikes, fastball speed | +0.5% | +0.5% | +0.1% |
+| called strikes + whiffs, speed, xwOBA on contact | +1.2% | +0.9% | +0.2% |
+| all eleven | +3.3% | +4.3% | +1.0% |
+
+Every set makes the out-of-sample error worse, and the fitted effects are near zero (a
+standard deviation of swinging-strike rate is worth about 0.01 runs per 9). The frontier already
+has each pitcher's minor-league strikeout, walk and home-run rates, translated to MLB, and those
+carry what whiffs and velocity say. The sample is small (target seasons 2022–26, 580 pitchers
+with a minor-league Statcast season and 30+ MLB innings the next), so a large effect would have
+shown and a small one could not pay. Not building minor-league stuff grades; recheck when
+Triple-A has a few more tracked seasons. The data stays in the cache.
+
 ## Future work: what the stuff model predicts, and sequencing
 
 Parked for a later date (2026-12-04); nothing here has been tried.
