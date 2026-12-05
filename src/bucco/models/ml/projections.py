@@ -152,14 +152,16 @@ def pitcher_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH) -> 
 NOMINAL = {"batting": 600.0, "pitching": 180.0}     # playing time a rate is computed at
 
 
-def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=None
-                     ) -> dict[str, pd.DataFrame]:
+def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=None,
+                     steamer: dict | None = None) -> dict[str, pd.DataFrame]:
     """PlayerData.rates: every player with a learned rate who is on no preseason roster (season,
     mlbam_id, rate: WAR per PA or inning, runs_rate: offense runs per PA or runs above average per
     inning), computed as for a rostered player at a nominal playing time. Players the learned
-    rate models do not cover (no history) get none."""
+    rate models do not cover (no history) get none. `steamer`: steamer_blend.steamer_rates, to
+    blend the rates as for rostered players."""
     from bucco.models.ml import hitters as mlh
     from bucco.models.ml import pitchers as mlp
+    from bucco.models.ml import steamer_blend
     from bucco.models.player_inputs import external_def_rates, statcast_fielding_rates
 
     keys = ["season", "mlbam_id"]
@@ -178,12 +180,16 @@ def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=None
                        "tot3_ip, tot3_bf from marts.ml_pitcher_features").df()
     off_b = off(mlh.load_offense_all().dropna(subset=["ml_off600"]), "batter") \
         .assign(ml_pa=NOMINAL["batting"])
+    if steamer:
+        off_b = steamer_blend.blend(off_b, "ml_off600", steamer["batter"])
     b = batter_frame(off_b, bids, positional_rates(path), league)
     b = marcel.apply_external_def(b, external_def_rates(path=path), league)
     b = marcel.apply_fielding_rates(b, statcast_fielding_rates(path), league)
     off_p = off(mlp.load_rate_all(pitcher_preds or mlp.PREDICTIONS_OWN)
                 .dropna(subset=["ml_runs9"]), "pitcher") \
         .assign(ml_ip=NOMINAL["pitching"])
+    if steamer:
+        off_p = steamer_blend.blend(off_p, "ml_runs9", steamer["pitcher"])
     p = pitcher_frame(off_p, pids, league)
     return {"batting": pd.DataFrame({"season": b["season"], "mlbam_id": b["mlbam_id"],
                                      "rate": b["war"] / b["pa"],
@@ -261,7 +267,8 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=Non
 
 
 def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
-                 depth: bool = False, pitcher_preds=None, org: bool = False):
+                 depth: bool = False, pitcher_preds=None, org: bool = False,
+                 steamer: bool = False):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
     batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; anyone
@@ -272,7 +279,8 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
     `pitcher_preds`: another saved pitcher fit (a `pitchers.fit_and_save` output path, with its
     _rate_all file) in place of the production one, for experiments; `org`: a team-level
     organization pitching effect from that fit's persistent team error
-    (bucco.models.org_effect)."""
+    (bucco.models.org_effect); `steamer`: every learned rate an even average with Steamer's
+    (bucco.models.ml.steamer_blend), playing time as learned."""
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
     from bucco.models.depth_chart_model import PlayerData
@@ -286,11 +294,18 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
         matchups = con.sql("select season, team_id, opponent_id, games "
                            "from marts.team_matchups").df()
     bat_preds, pit_preds = placed_predictions(roster, path, pitcher_preds)
+    st = None
+    if steamer:
+        from bucco.models.ml import steamer_blend
+
+        st = steamer_blend.steamer_rates(path)
+        bat_preds = steamer_blend.blend(bat_preds, "ml_off600", st["batter"])
+        pit_preds = steamer_blend.blend(pit_preds, "ml_runs9", st["pitcher"])
     batters = on_rosters(batter_projections(bat_preds, path), roster, "batter")
     pitchers = on_rosters(pitcher_projections(pit_preds, path), roster, "pitcher")
     if impute:
         batters, pitchers = impute_no_history(batters, pitchers, roster, path)
-    rates = off_roster_rates(roster, path, pitcher_preds)
+    rates = off_roster_rates(roster, path, pitcher_preds, st)
     credit = None
     if depth:
         from bucco.models import depth_credit
@@ -328,3 +343,13 @@ def make_ml_il_sim_depth_model():
     from bucco.models.player_inputs import IL_SIMS
 
     return DepthChartModel(load_ml_data(IL_SIMS, depth=True), name="ml_il_sim_depth")
+
+
+def make_ml_il_sim_depth_steamer_model():
+    """`ml_il_sim_depth` with every learned rate an even average with Steamer's
+    (bucco.models.ml.steamer_blend); playing time as learned. From 2012."""
+    from bucco.models.depth_chart_model import DepthChartModel
+    from bucco.models.player_inputs import IL_SIMS
+
+    return DepthChartModel(load_ml_data(IL_SIMS, depth=True, steamer=True),
+                           name="ml_il_sim_depth_steamer")
