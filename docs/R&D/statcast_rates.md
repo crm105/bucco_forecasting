@@ -61,3 +61,25 @@ rate, chase rate, sprint speed for hitters; whiff, chase, in-zone contact, fastb
 barrel rate against for pitchers); fixed model settings; seasons left out one at a time (training
 on all others) to rank variants, then a walk-forward backtest for any variant that wins. Repeat
 after each new season, and check whether team batting WAR recovers.
+
+## Pitch-level hitter skills: ceiling check, no room (2026-12-05)
+
+`scripts/ceiling_hitter_statcast.py`: eleven skills the models do not have, built from MLB
+pitches per hitter-season (90th percentile and maximum exit velocity, launch angle spread,
+pulled air balls, whiffs per swing against fastballs, breaking balls and offspeed, xwOBA on
+contact against 95+ mph, swings at the heart of the zone, takes well outside it, run value per
+pitch), against next season's frontier offense error (runs per 600, 100+ PA), each season
+predicted from a fit on the others. 3,130 hitter-seasons, 2016–26.
+
+| | RMSE | With the inputs |
+|---|---|---|
+| All | 15.417 | 15.355 (−0.40%) |
+| Top consensus fifth | 15.390 | 15.356 (−0.22%) |
+| Hitters 34+ | 16.095 | 16.116 (+0.13%) |
+| 2022–26 | 15.313 | 15.290 (−0.15%) |
+
+The best single inputs are 90th percentile exit velocity (t 3.2) and heart-of-the-zone swings
+(2.9). A linear fit is the generous case (it is fitted on the error itself); as model inputs
+next to the 40 Statcast columns already there, less would survive. They do not explain where
+Steamer beats us (the fit's correlation with Steamer minus ours is 0.18; whiffs by pitch
+type −0.2): the top fifth and the older hitters gain nothing. Not worth a refit.
