@@ -113,5 +113,6 @@ against (features.SC_COMMON) and ground-out share, with FIP's parts over four se
 
 **Conclusion.** A new pitching value can gain at most 0.15 wins of same-season description,
 and the contact-quality ones lose. Retargeting the pitcher models and the backtest to it (test 4)
-is not worth running. The remaining idea, training on a denoised target (xFIP-like home runs)
-while scoring on FIP, is the parts variant's home-run part, which tied (calibration.md).
+is not worth running. Untested: training on a denoised target (expected home runs) while
+scoring on FIP. The parts variant, which modelled actual home runs on their own, tied
+(calibration.md), so a denoised home-run part would have to beat that tie by itself.
