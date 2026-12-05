@@ -105,3 +105,25 @@ velocity and the 2020 Hawk-Eye switch are left to the trees); an exposure-weight
 (his xwOBA against 95+ mph minus against slower pitches, times the league's 95+ share, which rose
 from 13% of pitches in 2015–19 to 21% in 2026); whiffs by pitch type weighted by the league's
 current pitch mix.
+
+### v2: centered by season, exposure-weighted: a tie (2026-12-05)
+
+`scripts/eval_hitter_statcast_v2.py`, set before seeing v1's results: every skill centered by
+season; his xwOBA on contact against 95+ mph minus against slower pitches, times the league's
+95+ share last season (`velo_exp`); whiffs by pitch group relative to the league's, at last
+season's league pitch mix (`whiff_mix`). 26 new inputs, one walk-forward fit, against v1's
+current-inputs fit.
+
+| | Current | v1 (raw) | v2 (centered, exposure) |
+|---|---|---|---|
+| 2012–26 | 16.139 | 16.137 | 16.129 (−0.06%) |
+| 2016–26 | 16.202 | 16.198 | 16.188 (−0.09%) |
+| 2022–26 | 15.981 | 15.963 | 15.972 (−0.05%) |
+| Top consensus fifth | 15.108 | 15.147 | 15.111 (+0.02%) |
+| Hitters 34+ | 16.593 | 16.641 | 16.590 (−0.02%) |
+
+Centering removed v1's losses on the top fifth and older hitters, but nothing gains more than
+0.1%. Not adopted: 26 inputs and a pitch-level build for a tie. Pitch-level hitter skills are
+closed for now; the existing Statcast summaries already carry what they know. Revisit only with
+a different kind of information (for example, the outcome-component models in stuff_models.md
+on the hitter side), not more summaries of the same pitches.
