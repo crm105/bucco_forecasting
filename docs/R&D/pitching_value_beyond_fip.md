@@ -1,6 +1,6 @@
-# Pitching value beyond FIP (planned, 2026-12-04)
+# Pitching value beyond FIP (planned 2026-12-04; tests 1-3 run 2026-12-05)
 
-Parked for a later date; nothing here has been tried.
+Tests 1–3 are below under Results; test 4 (refitting on a new target) was not run.
 
 ## Why
 
@@ -71,3 +71,47 @@ runs, still scored on actual FIP.
 
 calibration.md (the parts and role variants), pitcher_components.md, stuff_models.md (the
 whiff, chase and contact-quality components), park_factors.md, staff_effect.md.
+
+## Results (2026-12-05): FIP already describes wins about as well as anything
+
+`scripts/pitching_value_metrics.py`, 2016–26 without 2020. Measures as in Candidates (SIERA
+not built), each in runs saved against the league.
+
+**1. Same-season team wins** (300 team-seasons) on batting WAR plus each measure's team
+pitching runs / runs per win:
+
+| Pitching measure | Batting WAR | R² | RMSE (wins) | Pitching coefficient |
+|---|---|---|---|---|
+| Pitching WAR as now (FIP, park-neutral) | with fielding | 0.820 | 5.48 | 1.00 |
+| FIP, not park-neutral | with fielding | 0.799 | 5.79 | 0.98 |
+| xFIP | with fielding | 0.775 | 6.13 | 1.09 |
+| xwOBA against | with fielding | 0.790 | 5.92 | 0.82 |
+| wOBA against | without fielding | 0.818 | 5.50 | 0.86 |
+| Pitchers' runs allowed (RA9) | without fielding | 0.831 | 5.32 | 0.87 |
+| Team runs allowed | without fielding | 0.827 | 5.38 | 0.88 |
+
+Even actual runs allowed, the thing pitching value is meant to approximate, explains wins only
+0.01 R² (0.15 wins RMSE) better than park-neutral FIP, so that is the ceiling for any better
+measure of what pitchers did. Contact-quality measures (xwOBA, xFIP) describe wins *worse*
+than FIP. The rest of the same-season wins error (5.5) is sequencing and the batting side, not
+how pitching is measured.
+
+**2–3. Stability and prediction** (2,027 pairs of consecutive seasons, 200+ batters faced in
+both; runs saved per 100 batters):
+
+| Measure this season | r with itself next season | R² next runs allowed | R² next xwOBA | R² next FIP |
+|---|---|---|---|---|
+| FIP | 0.44 | 0.121 | 0.188 | 0.192 |
+| xFIP | **0.59** | 0.134 | 0.212 | **0.247** |
+| xwOBA | 0.49 | **0.138** | **0.244** | 0.179 |
+| wOBA | 0.34 | 0.085 | 0.140 | 0.108 |
+| Runs allowed | 0.26 | 0.065 | 0.093 | 0.073 |
+
+xFIP repeats best and xwOBA predicts next season's runs allowed best, but these are inputs, not
+targets: the rate model already has Statcast xwOBA, exit velocity, launch angle and barrels
+against (features.SC_COMMON) and ground-out share, with FIP's parts over four seasons.
+
+**Conclusion.** A new pitching value can gain at most 0.15 wins of same-season description,
+and the contact-quality ones lose. Retargeting the pitcher models and the backtest to it (test 4)
+is not worth running. The remaining idea, training on a denoised target (xFIP-like home runs)
+while scoring on FIP, is the parts variant's home-run part, which tied (calibration.md).
