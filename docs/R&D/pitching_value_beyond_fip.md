@@ -90,10 +90,14 @@ pitching runs / runs per win:
 | Pitchers' runs allowed (RA9) | without fielding | 0.831 | 5.32 | 0.87 |
 | Team runs allowed | without fielding | 0.827 | 5.38 | 0.88 |
 
-Even actual runs allowed, the thing pitching value is meant to approximate, explains wins only
-0.01 R² (0.15 wins RMSE) better than park-neutral FIP, so that is the ceiling for any better
-measure of what pitchers did. Contact-quality measures (xwOBA, xFIP) describe wins *worse*
-than FIP. The rest of the same-season wins error (5.5) is sequencing and the batting side, not
+Runs allowed is not the pitcher's share: it is total run prevention (pitchers, fielders and
+sequencing), which is why it is paired with batting WAR without fielding. The current split
+(FIP for pitchers, fielding runs in batting WAR) divides the same total, and explains wins only
+0.01 R² (0.15 wins RMSE) worse than the total itself. A better pitcher share, added to the same
+fielding runs, can at most close that gap, so 0.15 wins is the ceiling. The share FIP misses is
+the pitcher's own contact suppression: fielding runs are measured against each ball's expected
+outcome, so neither bucket credits it. xwOBA against is that credit (fielding stays in batting
+WAR), and it describes wins *worse* than FIP, as does xFIP. The rest of the same-season wins error (5.5) is sequencing and the batting side, not
 how pitching is measured.
 
 **2–3. Stability and prediction** (2,027 pairs of consecutive seasons, 200+ batters faced in
