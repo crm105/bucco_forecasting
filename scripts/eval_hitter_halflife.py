@@ -44,6 +44,7 @@ from bucco.models.ml import hitters as mlh
 from bucco.models.ml.core import SHORTENED, score, walk_forward
 
 OUT = CACHE_DIR / "derived" / "hitter_halflife.pkl"
+HL_SCALE = 3.0                  # replace_3x: derived half-lives run ~3x too short (see docs)
 MIN_EVENTS = 50                 # a player-season counts toward the parameter estimates
 # skill: (events counted, value): SQL over one pitch, where `n` is 1 when the pitch is an event
 # of that kind and `v` its value
@@ -148,8 +149,9 @@ def parameters(seasons_df: pd.DataFrame, k: str, before: int) -> dict | None:
             "shrink": r / s2, "rho": rho, "n_season": n_season}
 
 
-def estimates(g: pd.DataFrame, targets) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(season = target season, mlbam_id, hl_<skill>, hln_<skill>; the parameters by target)."""
+def estimates(g: pd.DataFrame, targets, scale: float = 1.0) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(season = target season, mlbam_id, hl_<skill>, hln_<skill>; the parameters by target).
+    `scale` multiplies every derived half-life."""
     g = g.copy()
     seasons_df = g.groupby(["season", "mlbam_id"]).sum(numeric_only=True).reset_index()
     for k in SKILLS:           # center every event on its season's league mean
@@ -170,7 +172,7 @@ def estimates(g: pd.DataFrame, targets) -> tuple[pd.DataFrame, pd.DataFrame]:
             n = h[f"n_{k}"]
             after = n.groupby(h["mlbam_id"]).transform("sum") \
                 - n.groupby(h["mlbam_id"]).cumsum()
-            w = p["decay"] ** after
+            w = 0.5 ** (after / (scale * p["half_life"]))
             num = (w * h[f"c_{k}"]).groupby(h["mlbam_id"]).sum()
             neff = (w * n).groupby(h["mlbam_id"]).sum()
             cols[f"hl_{k}"] = (num / (neff + p["shrink"])).where(neff > 0)
@@ -181,22 +183,29 @@ def estimates(g: pd.DataFrame, targets) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def main() -> None:
-    variants = sys.argv[1:] or ["add", "replace"]
+    variants = sys.argv[1:] or ["add", "replace", "replace_3x"]
     rate, _ = mlh.frames()
     upcoming = int(rate["season"].max())
     targets = [t for t in range(mlh.FIRST_TRAIN, upcoming + 1) if t not in SHORTENED]
-    new, params = estimates(games(), [t for t in targets if t >= 2016])
+    g = games()
+    hl_targets = [t for t in targets if t >= 2016]
+    new, params = estimates(g, hl_targets)
+    new3, _ = estimates(g, hl_targets, scale=HL_SCALE)
     last = params[params["target"] == params["target"].max()].set_index("skill")
     print("Half-lives for the upcoming season (events of the skill's kind):")
     print(last[["half_life", "shrink", "rho", "n_season"]].round(3).to_string(), flush=True)
     params.to_csv(CACHE_DIR / "derived" / "hitter_halflife_params.csv", index=False)
-    rate = rate.merge(new, on=["season", "mlbam_id"], how="left")
+    rate = rate.merge(new, on=["season", "mlbam_id"], how="left").merge(
+        new3.rename(columns=lambda c: f"x3{c}" if c.startswith("hl") else c),
+        on=["season", "mlbam_id"], how="left")
     train = rate[(rate["season"] >= mlh.FIRST_RATE_TRAIN) & (rate["vol"] >= mlh.MIN_RATE_PA)
                  & rate["y"].notna()]
     base = mlh.features("offense")
     extra = [c for c in new.columns if c.startswith("hl")]
     drop = {c for c in base if c.startswith("sc") and c.split("_", 1)[1] in REPLACES}
-    feats = {"add": base + extra, "replace": [c for c in base if c not in drop] + extra}
+    kept = [c for c in base if c not in drop]
+    feats = {"add": base + extra, "replace": kept + extra,
+             "replace_3x": kept + [f"x3{c}" for c in extra]}
     with open(V1, "rb") as fh:
         preds = {"current": pickle.load(fh)["current"]}
     saved = pickle.load(open(OUT, "rb")) if OUT.exists() else {}  # noqa: SIM115

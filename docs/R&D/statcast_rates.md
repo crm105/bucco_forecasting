@@ -156,3 +156,28 @@ seasons of them. The best hitter Statcast result so far, and with 55 fewer input
 better with a simpler structure. The one loss is hitters 34+ (+0.5%), where Steamer is also
 ahead of us. Phase 2 (pitch-expected skills, then minor-league pitches with an estimated
 discount) builds on this structure.
+
+### Longer half-lives predict the skills better but not offense: not adopted (2026-12-05)
+
+The derived half-lives run short. Scored on predicting each hitter's next-season skill (centered,
+weighted by its events, 2017–26 targets, 50+ events), a half-life 2–4 times the derived one is
+best for 23 of 25 skills (2× or 4× best in 147 of 197 skill-seasons), cutting that error 5–15%
+for chase, whiff, strikeouts, bat speed and xwOBA; no decay at all is worse again. Only the 105+
+mph tail and run value per pitch prefer the derived value. Likely cause: the drift per event is
+the season-to-season talent change divided by the median season of hitters with 50+ events,
+which counts part-timers, so each event gets too much drift.
+
+Replace refitted with every half-life ×3 (HL_SCALE in scripts/eval_hitter_halflife.py,
+variant replace_3x):
+
+| | 2012–26 | 2016–26 | 2022–26 | Top fifth | Hitters 34+ |
+|---|---|---|---|---|---|
+| Current | 16.139 | 16.202 | 15.981 | 15.108 | 16.593 |
+| Replace (derived) | 16.115 (−0.15%) | 16.168 (−0.21%) | 15.906 (−0.47%) | 15.094 | 16.672 (+0.47%) |
+| Replace ×3 | 16.145 (+0.03%) | 16.209 (+0.04%) | 16.002 (+0.13%) | 15.085 (−0.15%) | 16.653 (+0.36%) |
+
+Better skill estimates did not give a better offense projection: ×3 ties the current inputs, and
+the derived version's gain disappears. That gain was most likely noise (5 of 10 seasons, t −1.4),
+the same pattern as the pitcher stuff grades, arsenals and recent form. Not adopted. The
+per-season Statcast columns already carry what these summaries of the same pitches know;
+packaging them differently, with any half-life, does not move the offense model.
