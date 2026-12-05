@@ -176,8 +176,8 @@ variant replace_3x):
 | Replace (derived) | 16.115 (−0.15%) | 16.168 (−0.21%) | 15.906 (−0.47%) | 15.094 | 16.672 (+0.47%) |
 | Replace ×3 | 16.145 (+0.03%) | 16.209 (+0.04%) | 16.002 (+0.13%) | 15.085 (−0.15%) | 16.653 (+0.36%) |
 
-Better skill estimates did not give a better offense projection: ×3 ties the current inputs, and
-the derived version's gain disappears. That gain was most likely noise (5 of 10 seasons, t −1.4),
-the same pattern as the pitcher stuff grades, arsenals and recent form. Not adopted. The
-per-season Statcast columns already carry what these summaries of the same pitches know;
-packaging them differently, with any half-life, does not move the offense model.
+Better skill estimates did not give a better offense projection: ×3 ties the current inputs.
+The derived version's measured gain stands, but its explanation is open. Either it is noise (5 of
+10 seasons, t −1.4), or the short derived half-lives matter because they carry recent form that
+the four seasons of box-score history (strikeout and walk rates, ISO, BABIP) do not, while ×3
+estimates overlap that long-run history. These fits cannot tell the two apart. ×3 not adopted.
