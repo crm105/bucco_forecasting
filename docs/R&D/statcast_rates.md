@@ -83,3 +83,25 @@ The best single inputs are 90th percentile exit velocity (t 3.2) and heart-of-th
 next to the 40 Statcast columns already there, less would survive. They do not explain where
 Steamer beats us (the fit's correlation with Steamer minus ours is 0.18; whiffs by pitch
 type −0.2): the top fifth and the older hitters gain nothing. Not worth a refit.
+
+### Refit with the skills (v1): a tie (2026-12-05)
+
+`scripts/eval_hitter_statcast.py`: the offense model fitted walk-forward twice on the same rows,
+targets and grid, current inputs (297) against current plus the skills (319: last season's raw
+value and the three seasons pooled and shrunk toward the league). Offense model holdout, runs per
+600 PA:
+
+| | Current | With skills | Change |
+|---|---|---|---|
+| 2012–26 | 16.139 | 16.137 | −0.02% |
+| 2016–26 | 16.202 | 16.198 | −0.02% |
+| 2022–26 | 15.981 | 15.963 | −0.11% (better in 4 of 5 seasons; 2026 worse) |
+| Top consensus fifth | 15.108 | 15.147 | +0.26% |
+| Hitters 34+ | 16.593 | 16.641 | +0.28% |
+
+Not adopted. The residual screen (−0.40%) overstated it, as expected. Next round (v2), set before
+seeing these results: skills centered by season (v1's are raw, so league-wide drift in exit
+velocity and the 2020 Hawk-Eye switch are left to the trees); an exposure-weighted velocity input
+(his xwOBA against 95+ mph minus against slower pitches, times the league's 95+ share, which rose
+from 13% of pitches in 2015–19 to 21% in 2026); whiffs by pitch type weighted by the league's
+current pitch mix.
