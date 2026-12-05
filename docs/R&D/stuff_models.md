@@ -145,4 +145,24 @@ The frontier plus `recent_form` (stuff half-life 250 minus full, and pitches gra
 | — no MLB last season | 0.9151 | 0.9140 (6 of 10) |
 | Innings RMSE 2012–26 | 37.63 | 37.60 |
 
-The scan's R² of +0.003 is about what the fit returns: a 0.08% gain, half of seasons better. It is not adopted and not backtested; player models are judged on player accuracy. Of the homebrew grade routes, only MiLB grades remain untested.
+The scan's R² of +0.003 is about what the fit returns: a 0.08% gain, half of seasons better. Of the homebrew grade routes, only MiLB grades remain untested.
+
+**Adopted anyway (2026-12-04)**, in `pitchers.PRODUCTION_EXTRA`, so that a better stuff model carries through to the pitcher models: recent form is built from the per-pitch grades, which `bucco grade-pitches` rebuilds whenever `pitch_value_v2.MODEL_VERSION` changes. Production refit: rate RMSE 2016–26 0.786 → 0.785, innings 36.08 → 36.12 (noise); team backtest wins RMSE 9.364 → 9.361.
+
+## Future work: what the stuff model predicts, and sequencing
+
+Parked for a later date (2026-12-04); nothing here has been tried.
+
+### Predict the parts of a pitch's value, not run value directly
+
+The model maps each pitch straight to its run value, which is noisy: most of a pitch's run value is decided by whether it is swung at, missed or put in play, and how hard. Public stuff models (Stuff+, Pitching+) mostly model those parts and recombine them. The idea:
+
+* separate models, on the same inputs, for the probability of a swing (in and out of the zone: chases), of a whiff given a swing, of a called strike given a take, and of a foul given contact; and for contact quality (expected run value from exit speed and launch angle) given a ball in play;
+* recombine them into an expected run value per pitch with each outcome's count-specific run value, and grade stuff from that as now (location drawn from the league's);
+* the parts are also candidate inputs in their own right: a pitcher's whiff and chase grades may predict his strikeout and walk rates better than one blended value (the side finding in staff_effect.md, that high-strikeout pitchers beat their projections, points the same way).
+
+Each part should stabilize in fewer pitches than run value, which matters most for short samples (relievers, recent form, MiLB grades). Judge it like version 2: the grades' year-to-year stability, then the pitcher models' holdout error with the new grades.
+
+### Sequencing
+
+The model grades every pitch on its own; it does not know what came before. How a pitch plays off the previous one (speed difference, tunneling: how long two pitches look alike out of the hand before they separate, same or opposite location) and how predictable a pitcher's choices are may carry value that the arsenal-gap inputs (nearest other pitch, spread) only approximate. Open questions before building anything: whether sequencing effects are a pitcher skill that persists from season to season or mostly count and game-state noise, and how much arsenal shape already captures. A first check: add the previous pitch's type, its speed and movement differences and the location gap as inputs, and see whether the stuff grades become more stable or more predictive.
