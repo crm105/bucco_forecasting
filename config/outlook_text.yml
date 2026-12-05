@@ -201,6 +201,11 @@ source_labels:
     pitchers' innings and rates, with Statcast inputs; each player's injured-list time drawn from
     a learned injury model and lineups and staffs re-optimized in each of 50 simulated seasons;
     fielding from Statcast fielding run value, Steamer and ZiPS where there is none)
+  ml_il_steamer: >-
+    A comparison model, not our forecast: our learned models with every player's rate (hitters'
+    offense, pitchers' runs saved) an even average of ours and Steamer's; playing time, injured-
+    list draws, lineups and staffs as in our model (fielding from Statcast fielding run value,
+    Steamer and ZiPS where there is none)
   marcel_ml_il_own: >-
     Our own Marcel with learned models fitted on players' history alone, no Marcel projection
     among their inputs (hitters' PA and offense, pitchers' innings and rates, with Statcast
@@ -343,3 +348,16 @@ source_notes:
       otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
       re-optimizing the lineup once, without injury draws, each at the PA or innings our learned
       models expect him to get on this team (its roster with him on it), with learned rates.
+  ml_il_steamer:
+    <<: *marcel_ml_il
+    fa_playing_time: >-
+      Projected WAR and PA are what he would get on this team, so they differ from team to team.
+    scenario_playing_time: >-
+      An added player gets the playing time our learned models expect for him on this team, as
+      the free agents below do.
+    unsigned: >-
+      Players the Steamer file lists with no team are unsigned; every number here is the
+      blend of ours and Steamer's; fielding is our Statcast projection where a player has Statcast fielding,
+      otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
+      re-optimizing the lineup once, without injury draws, each at the PA or innings our learned
+      models expect him to get on this team (its roster with him on it), with rates averaged with Steamer's.

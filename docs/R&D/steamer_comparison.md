@@ -66,3 +66,23 @@ a ceiling stated:
 * **Blending with Steamer.** 1.3% (hitters) and 2.0% (pitchers) rate RMSE with no fitting, the
   largest gain seen in any test this week. It goes against building our own model (Steamer is
   used today only to impute players we cannot project), so it is the user's call.
+
+## The blend as a model: `ml_il_sim_depth_steamer` (2026-12-05), comparison only
+
+`bucco.models.ml.steamer_blend`: each learned rate (offense runs per 600; runs saved per 9,
+Steamer's from its FIP) an even average with Steamer's, level-matched per season; playing time,
+injury draws and optimizers as the frontier. Not adopted: the user does not want the frontier to
+depend on Steamer. It measures what Steamer knows that we do not.
+
+| | Frontier | Blend | Steamer, optimized |
+|---|---|---|---|
+| Record RMSE (wins, 2012–26) | 9.36 | **9.22** | 9.58 |
+| Team WAR total | 8.50 | **8.28** | 8.71 |
+| Team WAR with perfect playing time | 7.99 | **7.65** | 7.75 |
+| Hitter rate, off runs per 600 | 15.85 | **15.64** | 16.34 |
+| Pitcher rate, runs per 9 | 0.74 | **0.73** | |
+| Hitter PA RMSE | 80.7 | 80.5 | 97.1 |
+
+2027: forecasts correlate 0.97 across teams, the blend slightly more spread (sd 6.9 against 6.6
+wins). Pirates 80.7 wins, 17th (frontier 82.1, 10th): the lineup drops 1 WAR (28th either way)
+and the bullpen rises (Montgomery 2.2 WAR); the rotation is unchanged.

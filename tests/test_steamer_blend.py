@@ -22,3 +22,11 @@ def test_blend_keeps_columns_and_rows():
     out = blend(preds, "ml_runs9", pd.DataFrame(columns=["season", "mlbam_id", "value", "vol"]))
     assert list(out.columns) == list(preds.columns)
     assert out["ml_runs9"].iloc[0] == pytest.approx(0.3)
+
+
+def test_blend_uses_a_given_shift():
+    preds = pd.DataFrame({"season": [2027], "mlbam_id": [9], "ml_off600": [0.0]})
+    steamer = pd.DataFrame({"season": [2027], "mlbam_id": [9], "value": [10.0], "vol": [400.0]})
+    shift = pd.Series({2027: -4.0})
+    out = blend(preds, "ml_off600", steamer, shift=shift)
+    assert out["ml_off600"].iloc[0] == pytest.approx(3.0)    # 0.5 x 0 + 0.5 x (10 - 4)
