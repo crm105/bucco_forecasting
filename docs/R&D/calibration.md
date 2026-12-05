@@ -62,3 +62,27 @@ players in place for want of alternatives.
 2. Pitcher rates: strikeout and walk components (see pitcher_components.md), starter/reliever
    handling.
 3. Thin-history hitters: shrink harder (prospects and part-timers).
+
+## Teammate adjustment, offline: no gain (2026-12-04)
+
+`scripts/eval_teammate_adjust.py`: each player's projected rate plus b x his teammates'
+projected WAR (main projected team, without his own; centered), b fitted walk-forward on
+earlier seasons' rate errors. Team wins: total projected WAR against actual wins, the slope
+fitted on earlier seasons for baseline and adjusted alike (a simpler conversion than the
+backtest's, so only the difference counts). Seasons 2015–26 scored.
+
+| Adjusted side, teammate quality | b (per 600 PA / 150 IP per WAR) | Player rate RMSE | Team wins RMSE |
+|---|---|---|---|
+| none | | 1.8411 / 1.3796 | 9.498 |
+| hitters, teammates' batting WAR | 0.021 | 1.8400 | 9.531 |
+| hitters, teammates' total WAR | 0.020 | 1.8382 | 9.530 |
+| pitchers, teammates' pitching WAR | 0.023 | 1.3777 | 9.497 |
+| pitchers, teammates' total WAR | 0.015 | 1.3759 | 9.514 |
+
+Players gain 0.1–0.3% and team wins get worse or tie. Once the wins per WAR slope is refitted,
+a teammate adjustment mostly stretches one side's team WAR, which is the separate-slopes idea
+war_to_wins.md rejected. For hitters it stretches the wrong side: team batting is the less
+compressed (1.10 against pitching's 1.25), and the single wins slope (1.17) already stretches
+it more than it needs. Not adopted. The team-shared error is real, but its fix has to come
+through what differs between good and bad teams (playing time, how players are used), not a
+stretch.
