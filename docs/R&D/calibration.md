@@ -86,3 +86,35 @@ compressed (1.10 against pitching's 1.25), and the single wins slope (1.17) alre
 it more than it needs. Not adopted. The team-shared error is real, but its fix has to come
 through what differs between good and bad teams (playing time, how players are used), not a
 stretch.
+
+## Pitcher rate by part and by role: no gain (2026-12-05)
+
+`pitchers.fit_and_save(rate_mode=...)`, scored with `scripts/eval_pitcher_inputs.py --variants
+frontier parts role`. Parts: one model per FIP part (strikeout, walk, home-run, other runs per
+9; they sum exactly to the target), summed. Role: separate models for starters (three-season
+start share 0.5+) and the rest.
+
+| | Frontier | Parts | Role |
+|---|---|---|---|
+| Rate RMSE 2012–26 | 0.760 | 0.759 | 0.764 |
+| Rate RMSE 2016–26 | 0.785 | 0.785 | 0.789 |
+| Innings RMSE 2016–26 | 36.115 | 36.106 | |
+| Rate slope, starters / relievers | 0.98 / 0.89 | 1.00 / 0.86 | 0.97 / 0.85 |
+| Last season's K rate in the error (t) | 2.1 | 1.7 | 3.7 |
+
+(`scripts/calibrate_pitcher_rate.py frontier parts role`: slope of actual on predicted runs per
+9, 2016–26.) Parts ties, role is worse in every window (half the data per model). parts_role
+was stopped unfinished. Not adopted.
+
+**The WAR-scale findings above were mostly role bookkeeping, not rate.** On the rate model's own
+target the starters are calibrated (0.97–1.00) and strikeouts are a weak signal (t 2). Splitting
+the WAR per inning error into its runs part and its replacement part (which follows the share
+of games started; `scripts/split_pitcher_war_error.py`): starters' WAR slope 1.14 but runs slope
+0.97. Good projected starters keep their rotation spots and earn the starter's replacement
+credit; poor ones lose them. Higher-strikeout pitchers start more than projected (t 9.7), but the
+role part's error is a third the size of the runs part's (sd 0.44 against 1.30 WAR per 150 IP).
+Relievers are a little too spread on both scales (0.83–0.85).
+
+**Lesson** (memory: ceiling check before fits): a t of 3–5 on about 6,000 pitcher-seasons is
+under half a percent of error variance, so the most any fit could gain was a tie. Check the
+lead on the model's own target and compute its ceiling before refitting.
