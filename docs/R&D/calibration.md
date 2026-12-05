@@ -118,3 +118,30 @@ Relievers are a little too spread on both scales (0.83–0.85).
 **Lesson** (memory: ceiling check before fits): a t of 3–5 on about 6,000 pitcher-seasons is
 under half a percent of error variance, so the most any fit could gain was a tie. Check the
 lead on the model's own target and compute its ceiling before refitting.
+
+## Batting ceiling checks: thin histories, platoons, swing path, no room (2026-12-05)
+
+`scripts/ceiling_batting.py`, from the cached frontier projections, rate error per 600 PA
+(hitters with 100+ PA), team wins scored walk-forward as in the teammate check (2015–26).
+
+**Thin-history hitters.** Hitters with no MLB time the season before: slope 0.61 with
+actual-PA weights, 0.45 with projected-PA weights (t −4.9). Best case, their projections
+rescaled to that group's line fitted on earlier seasons: player rate RMSE 1.841 → 1.851
+(+0.5%, actual PA weights; +0.3% projected), team wins 9.498 → 9.563. Worse. The slope is
+selection, not over-confidence: only those with 100+ actual PA are scored, and a newcomer
+projected to be poor gets 100 PA mostly when he hits, so the low end over-performs among the
+scored. Shrinking every newcomer makes the projections of the ones who play worse.
+
+**Platoon advantage.** Each team's share of plate appearances with the platoon advantage, from
+Statcast (330 team-seasons 2016–26, sd 7 points, year-to-year r 0.66): with the *same
+season's* share, which no forecast could know, it explains 0.3% of team batting WAR error
+(+0.3 WAR per sd) and team wins RMSE goes 9.638 → 9.639. Players' rates already carry the
+platoon use they had; how much more or less a team platoons does not show in its wins. A
+platoon-aware lineup optimizer has no room.
+
+**Swing path.** The bat-tracking columns not yet in the models (swing length, swing path tilt,
+attack direction, contact depth; swing speed, fast-swing rate, squared-up rate and attack angle
+already are, features.SC_ONLY), last season's averages against the rate error, 2025–26 (699
+hitters): no t above 1.5, and out of sample (leave a season out) the rate RMSE gets 1.4% worse.
+
+None is worth a refit.
