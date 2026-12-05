@@ -130,6 +130,20 @@ def pitcher_ip(season: int, placements: pd.DataFrame, roster: pd.DataFrame | Non
             columns={"team_id": "real_team_id"})
         me = me.drop(columns=[c for c in staff.names(groups) if c in me]).merge(
             ctx, on=["mlbam_id", "real_team_id"], how="left")
+    me = _with_recent_form(me, season, getattr(saved["model"], "cols", ()))
     ip = saved["model"].predict(me).clip(min=0.0)
     return pd.DataFrame({"mlbam_id": me["mlbam_id"], "team_id": me["real_team_id"],
                          "ml_ip": ip, "ml_runs9": me["ml_runs9"]})
+
+
+def _with_recent_form(me: pd.DataFrame, season: int, cols) -> pd.DataFrame:
+    """The pitcher's late-season stuff (bucco.models.ml.recent_form) when the saved model takes
+    it: his own, so it does not depend on the team."""
+    from bucco.models.ml import recent_form
+
+    if not set(recent_form.FEATURES) & set(cols):
+        return me
+    rf = recent_form.features()
+    rf = rf[rf["season"] == season].drop(columns="season")
+    return me.drop(columns=[c for c in recent_form.FEATURES if c in me]).merge(
+        rf, on="mlbam_id", how="left")

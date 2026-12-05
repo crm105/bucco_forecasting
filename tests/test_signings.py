@@ -62,3 +62,24 @@ def test_a_placed_player_keeps_his_opening_day_injured_list_status(setup, monkey
     signings.pitcher_ip(2027, pd.DataFrame({"mlbam_id": [3, 10], "team_id": [7, 7]}), roster,
                         path, model={"season": 2027, "model": Spy()})
     assert seen["il"] == [1.0, 0.0]
+
+
+def test_a_model_that_takes_recent_form_gets_each_pitchers_own(setup, monkeypatch):
+    from bucco.models.ml import recent_form
+
+    path, roster = setup
+    rf = pd.DataFrame({"season": [2027, 2027, 2026], "mlbam_id": [10, 11, 10],
+                       "rf_stuff_hl250": [0.4, -0.2, 9.0], "rf_n": [800, 600, 900]})
+    monkeypatch.setattr(recent_form, "features", lambda: rf)
+    seen = {}
+
+    class Spy(_RankModel):
+        cols = ("ctx_rank_team", *recent_form.FEATURES)
+
+        def predict(self, x):
+            seen.update(dict(zip(x["mlbam_id"], x["rf_stuff_hl250"], strict=True)))
+            return np.zeros(len(x))
+
+    signings.pitcher_ip(2027, pd.DataFrame({"mlbam_id": [10, 11, 1], "team_id": [7, 7, 7]}),
+                        roster, path, model={"season": 2027, "model": Spy()})
+    assert seen[10] == 0.4 and seen[11] == -0.2 and np.isnan(seen[1])
