@@ -127,3 +127,32 @@ Centering removed v1's losses on the top fifth and older hitters, but nothing ga
 closed for now; the existing Statcast summaries already carry what they know. Revisit only with
 a different kind of information (for example, the outcome-component models in stuff_models.md
 on the hitter side), not more summaries of the same pitches.
+
+### Single half-life estimates, phase 1 (MLB only): replace beats current with fewer inputs (2026-12-05)
+
+`scripts/eval_hitter_halflife.py`. Each of 25 skills is one exponentially weighted average over
+the hitter's MLB events of its kind (pitches, swings, batted balls, plate appearances, tracked
+swings), centered on each season's league and shrunk toward it, with its effective sample. The
+half-life is derived per skill from the data, not searched: the steady-state Kalman filter for
+a talent that drifts as a random walk, with the noise per event, the talent spread and the
+year-to-year talent correlation estimated from the seasons before each target season.
+
+Derived half-lives (upcoming season, in events of the skill's kind): bat speed, fast swings,
+attack angle, swing length 77–94 tracked swings; whiffs against offspeed, breaking balls,
+fastballs 72, 105, 108 swings; exit velocity 103 batted balls; strikeout rate 106 PA; chase 190
+pitches out of the zone; xwOBA 178 PA; barrels 274 batted balls; walk rate 345 PA; 105+ mph and
+sweet spot about 440 batted balls; run value per pitch about 10,000 pitches (no recency). Swing
+mechanics and approach move fast; power tails and walks are steady.
+
+| | Inputs | 2012–26 | 2016–26 | 2022–26 | Top fifth | Hitters 34+ |
+|---|---|---|---|---|---|---|
+| Current | 297 | 16.139 | 16.202 | 15.981 | 15.108 | 16.593 |
+| Add (current + 25 estimates + 25 samples) | 347 | 16.120 (−0.12%) | 16.175 (−0.17%) | 15.927 (−0.34%) | 15.107 | 16.684 (+0.55%) |
+| Replace (add without the 105 per-season columns of the 15 covered measures) | 242 | **16.115 (−0.15%)** | **16.168 (−0.21%)** | **15.906 (−0.47%)** | **15.094** | 16.672 (+0.47%) |
+
+By season (2016–26), replace is better in 5 of 10 seasons (mean −0.034, t −1.4), mostly 2023
+(−0.15) and 2026 (−0.19); the trees barely use the new inputs before 2018, when they have few
+seasons of them. The best hitter Statcast result so far, and with 55 fewer inputs: as good or
+better with a simpler structure. The one loss is hitters 34+ (+0.5%), where Steamer is also
+ahead of us. Phase 2 (pitch-expected skills, then minor-league pitches with an estimated
+discount) builds on this structure.
