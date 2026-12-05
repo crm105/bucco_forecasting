@@ -63,6 +63,13 @@ EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form")  # optional
 # and late-season stuff (rate RMSE 0.7868 to 0.7862, a tie, kept so better stuff grades carry
 # through; docs/R&D/stuff_models.md). recent_form needs pitch_value v2's per-pitch grades.
 PRODUCTION_EXTRA = ("org_error", "staff_ip", "recent_form")
+# How the rate model is fitted (`rate_mode`), for experiments (docs/R&D/calibration.md):
+# "single", one model of runs per 9; "parts", one model per FIP part (PARTS: strikeout, walk,
+# home-run and other runs per 9, park-neutral, which sum to the target) with the predictions
+# summed; "role", separate models for starters (avg3_gs_share SP_SHARE+) and the rest;
+# "parts_role", both.
+RATE_MODES = ("single", "parts", "role", "parts_role")
+PARTS = ("k", "bb", "hr", "other")
 
 
 def extra_names(extra=()) -> list[str]:
@@ -196,8 +203,53 @@ def _walk(train: pd.DataFrame, predict: pd.DataFrame, feats: list[str], targets,
     return pd.concat(out, ignore_index=True)
 
 
+def part_targets(path=DUCKDB_PATH) -> pd.DataFrame:
+    """season, mlbam_id and y_<part> (PARTS): each part of park-neutral FIP-based runs above
+    average per 9 MLB innings that season."""
+    sums = ", ".join(f"sum({p}_runs_neutral) as {p}" for p in PARTS)
+    with duckdb.connect(str(path), read_only=True) as con:
+        x = con.sql(f"select season, mlbam_id, sum(ip) as ip, {sums} "
+                    "from marts.player_pitching_seasons group by 1, 2").df()
+    ip = x["ip"].where(x["ip"] > 0)
+    return pd.DataFrame({"season": x["season"], "mlbam_id": x["mlbam_id"],
+                         **{f"y_{p}": x[p] / ip * 9 for p in PARTS}})
+
+
+def _fit_rate(train, predict, feats, targets, models, arch, mode, path) -> pd.DataFrame:
+    """Rate predictions (season, mlbam_id, pred) by `mode` (RATE_MODES). `models` gets the
+    fitted models (target season -> model) of the single model, else keyed by part and role."""
+    if mode not in RATE_MODES:
+        raise ValueError(f"unknown rate mode {mode!r}; choose from {RATE_MODES}")
+    if mode == "single":
+        return _walk(train, predict, feats, targets, True, models, arch)
+    parts = PARTS if mode.startswith("parts") else (None,)
+    roles = ("starter", "reliever") if mode.endswith("role") else (None,)
+    if parts[0] is not None:
+        pt = part_targets(path)
+        train = train.merge(pt, on=["season", "mlbam_id"], how="left")
+
+    def starter(df):
+        return df["avg3_gs_share"].fillna(0.0) >= SP_SHARE
+
+    out = []
+    for role in roles:
+        tr = train if role is None else train[starter(train) == (role == "starter")]
+        pr = predict if role is None else predict[starter(predict) == (role == "starter")]
+        total = None
+        for part in parts:
+            log.info("Rate model: %s", " ".join(x for x in (part, role) if x))
+            rows = tr if part is None else tr.assign(y=tr[f"y_{part}"]).dropna(subset=["y"])
+            models[(part, role)] = {}
+            p = _walk(rows, pr, feats, targets, True, models[(part, role)], arch)
+            total = p if total is None else total.merge(
+                p, on=["season", "mlbam_id"], suffixes=("", "_p")).assign(
+                pred=lambda d: d["pred"] + d["pred_p"]).drop(columns="pred_p")
+        out.append(total)
+    return pd.concat(out, ignore_index=True)
+
+
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
-                 stuff=(), extra=PRODUCTION_EXTRA) -> pd.DataFrame:
+                 stuff=(), extra=PRODUCTION_EXTRA, rate_mode: str = "single") -> pd.DataFrame:
     """Fit both models walk-forward (rate for every season from 2009, innings from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
     (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
@@ -218,8 +270,8 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
         arch = arsenal.by_target(rate_targets, path)
     log.info("Fitting pitcher rates")
     models = {"rate": {}, "innings": {}}
-    runs9 = _walk(rate_train, rate, features("rate", marcel, stuff, extra), rate_targets, True,
-                  models["rate"], arch)
+    runs9 = _fit_rate(rate_train, rate, features("rate", marcel, stuff, extra), rate_targets,
+                      models["rate"], arch, rate_mode, path)
     inn = innings_rows(inn, runs9)
     log.info("Fitting pitcher innings")
     ip = _walk(inn[inn["y"].notna()], inn, features("innings", marcel, stuff, extra), targets,

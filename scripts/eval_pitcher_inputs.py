@@ -7,6 +7,8 @@ error) overall and by window, then by prior MLB innings and by age, with bias.
 
 The frontier (the production inputs, pitchers.PRODUCTION_EXTRA) is read from the arsenal
 experiment's cache (same fits, not refitted); pre_staff is the frontier before the staff inputs.
+parts, role and parts_role: the frontier's inputs with the rate model fitted by FIP part, by
+starter and reliever, or both (pitchers.RATE_MODES; docs/R&D/calibration.md).
 
     uv run python scripts/eval_pitcher_inputs.py [--variants frontier framing] [--refit]
 """
@@ -28,7 +30,11 @@ OUT = CACHE_DIR / "derived" / "arsenal_experiment"
 VARIANTS = {"frontier": pitchers.PRODUCTION_EXTRA, "pre_staff": (), "framing": ("framing",),
             "org_error": ("org_error",), "staff": ("staff",), "org_staff": ("org_error", "staff"),
             "org_staff_ip": ("org_error", "staff_ip"), "staff_ip": ("staff_ip",),
-            "recent_form": (*pitchers.PRODUCTION_EXTRA, "recent_form")}
+            "recent_form": (*pitchers.PRODUCTION_EXTRA, "recent_form"),
+            "parts": pitchers.PRODUCTION_EXTRA, "role": pitchers.PRODUCTION_EXTRA,
+            "parts_role": pitchers.PRODUCTION_EXTRA}
+# rate model fitting (pitchers.RATE_MODES) of the variants that are not "single"
+RATE_MODE = {"parts": "parts", "role": "role", "parts_role": "parts_role"}
 FIRST = 2016
 KEEP = ["season", "mlbam_id", "y", "vol", "age", "y1_mlb_ip", "y2_mlb_ip", "y3_mlb_ip",
         "tot4_mlb_ip"]
@@ -38,7 +44,8 @@ def run(name: str, refit: bool) -> tuple[pd.DataFrame, ...]:
     """(rate predictions, innings predictions, rate rows, innings rows): cached unless `refit`."""
     files = {k: OUT / f"{name}_{k}.parquet" for k in ("rate", "innings", "rate_rows", "inn_rows")}
     if refit or not all(f.exists() for f in files.values()):
-        preds = pitchers.fit_and_save(out=None, extra=VARIANTS[name])
+        preds = pitchers.fit_and_save(out=None, extra=VARIANTS[name],
+                                      rate_mode=RATE_MODE.get(name, "single"))
         OUT.mkdir(parents=True, exist_ok=True)
         _save(preds[["season", "mlbam_id", "ml_runs9"]].dropna(), files["rate"])
         _save(preds[["season", "mlbam_id", "ml_ip"]].dropna(), files["innings"])
