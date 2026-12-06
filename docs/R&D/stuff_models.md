@@ -227,7 +227,7 @@ Last season's grades (shrunk by 300 pitches) as predictors, each target season h
 
 **As rate-model inputs** (`scripts/eval_pitch_parts_inputs.py`; rate model only, production settings): last graded season's grades and the three-season average (both shrunk by 300 pitches), with pitches graded.
 
-| Rate RMSE, 30+ IP | Production | + parts | Parts in place of raw Statcast (387 → 244 inputs) |
+| Rate RMSE, 30+ IP | Production | + parts | Parts in place of raw Statcast (373 → 244 inputs) |
 |---|---|---|---|
 | 2012–26 | 0.7652 | 0.7665 (+0.17%) | 0.7655 (+0.05%) |
 | 2016–26 | 0.7910 | 0.7928 (+0.23%) | 0.7915 (+0.06%) |
@@ -242,9 +242,16 @@ Last season's grades (shrunk by 300 pitches) as predictors, each target season h
 
 Not adopted:
 - **Added, the parts grades lose.**
-- **In place of raw Statcast, a tie** with 143 fewer inputs. But the parts pipeline (per-pitch grading every season) costs more to run than the dbt-built Statcast inputs it would replace, so it is not a simplification overall.
+- **In place of raw Statcast, a tie** with 143 fewer inputs (20 Savant metrics in seven forms each, plus three sample counts, replaced by 14 grade inputs). Per-pitch grading runs once per season, about 6 minutes; the rate refit, the fast loop, would carry 35% fewer inputs (refit time not measured). A candidate, not adopted: next checks are refit time and a version that keeps the Savant contact inputs (the replacement loses on starters, +0.28%).
 - **Thin-history pitchers** (0–100 prior MLB IP), where steadier grades should pay, gain nothing.
 - **Pitchers 25 and under:** the one consistent hint, −0.7% and −0.9%, within the season-to-season swings.
+
+**2023 (2026-12-06).** Both parts versions lose about 2% in 2023, which sets their totals; without it the replacement averages about −0.2% a season. Not explained:
+- *Not tuning:* refitting 2023 under all 18 grid settings, the replacement is worse in every one (+0.5% to +2.0%, median +1.25%); the walk-forward's pick (15 leaves, 200 per leaf, 150 rounds, the worst) adds the rest.
+- *Not a few pitchers:* the loss is spread over hundreds of small misses (the top 10 pitchers are 106% of the net loss, the top 50 are 246%).
+- *Not weaker grades:* the 2022 grades predict 2023 outcomes as well as other seasons' grades predict theirs (stuff 0.34, pitching 0.27 correlation).
+- *Not one grade:* added alone, every grade makes 2023 slightly worse (+0.1% to +0.5%) and 2024 slightly better (−0.1% to −0.5%).
+The trees combine the grades in ways learned through 2022 that did not carry to 2023. The 2023 rule changes (pitch clock, shift ban) are the obvious suspect but untested. In the other direction, 2018 gains 1.4%, so 2023 sits at the edge of the usual season-to-season spread.
 
 The frontier gets the same skill from strikeout and walk history and Statcast rates (the same wall as versions 1 and 2). Of the stuff routes, only sequencing (below) is untried.
 

@@ -120,3 +120,18 @@ and the contact-quality ones lose. Retargeting the pitcher models and the backte
 is not worth running. Untested: training on a denoised target (expected home runs) while
 scoring on FIP. The parts variant, which modelled actual home runs on their own, tied
 (calibration.md), so a denoised home-run part would have to beat that tie by itself.
+
+## Denoised target: expected home runs (2026-12-06), no gain
+
+`scripts/eval_denoised_target.py`. About three-quarters of the target's sampling noise is home runs (13 runs each; calibration.md). Expected home runs replace each pitcher's home runs with the home-run rate of batted balls in the same exit-speed and launch-angle bin (3 mph by 4°, per season), scaled so the league's expected home runs equal its actual ones. Expected home runs repeat better than actual ones (0.42 vs 0.32 year to year, 400+ BF both seasons). The denoised target has sd 0.909 against 0.953 for the actual one (30+ IP), correlation 0.956. Three rate refits (production inputs, rate model only), all scored on the actual target:
+
+| Rate RMSE, 30+ IP, 2016–26 | Change vs production | Seasons better (of 9) | Relievers | Starters | 0–100 prior IP | Age ≤25 |
+|---|---|---|---|---|---|---|
+| Trained on the denoised target | +0.14% | 4 | −0.31% | +0.45% | −0.41% | −0.32% |
+| Lagged expected home runs as an input | +0.31% | 2 | +0.29% | +0.32% | +0.22% | −0.22% |
+| Both | +0.27% | 2 | −0.24% | +0.62% | −0.31% | −0.25% |
+
+By season, the denoised target ranges from −1.40% (2018) to +1.36% (2017). Not adopted:
+- **Denoising the label does not lower error on the actual target.** Removing home-run luck from the training label can only help if the model was fitting that luck; with 30+ seasons of rows and shrinkage, it mostly was not. The small gains for relievers and thin histories (short samples, where home-run luck is largest) are offset by starters.
+- **Expected home runs as an input add nothing** beyond the barrels, exit velocity, hard-hit and xwOBA against the model already has.
+- The Statcast expected-runs target (variant b) was not run: it was to follow only if expected home runs showed promise.
