@@ -102,6 +102,35 @@ Injured-list log loss: hitters 1.2142 (1.2158 before, 1.2135 with Marcel inputs)
 model (offense: 4-season average then `s1200r_off600`; PA: `pt_a_mlb_pa` beside last season's
 MLB PA; pitcher rate: `s200r_fip700` first; innings: `pt_a_mlb_ip` first).
 
+### Per-stat half-lives on box-score history: no room (2026-12-06)
+
+Ceiling check (scripts/eval_boxscore_halflife.py), before any refit: replace the six fixed
+blends (equal or 5/4/3 by season, shrunk 200/600/1200 PA) with one estimate per stat, its
+seasons weighted by a half-life in PA (each season's midpoint by the PA after it, so a
+part-timer's older seasons fade more slowly) and its shrinkage, both tuned on 2005–16 targets.
+Each input is calibrated linearly (PA-weighted) on 2005–16 and scored on 2017–26 (no 2020) by
+PA-weighted RMSE of next season's stat, against the best existing blend chosen the same way.
+
+| Stat | Best existing | Half-life (PA), shrink | Change |
+|---|---|---|---|
+| Offense per 600 (MLB) | s200r | 1000, 200 | −0.39% |
+| Strikeout rate | s200r | 600, 100 | −1.05% |
+| Walk rate | s200r | 600, 100 | −0.80% |
+| Home-run rate | s200r | 1000, 100 | −0.07% |
+| Stolen-base rate | s200r | 600, 100 | −2.30% |
+| ISO | s200r | 1000, 100 | −0.08% |
+| BABIP | s600r | 1500, 400 | −0.30% |
+
+These are gains of single inputs; the Statcast half-life skills cut next-season skill error
+5–15% and moved the offense model 0.15%. With 0.1–2% here (the offense estimate itself 0.39%)
+there is no room for a refit; not pursued.
+
+Aside: minor-league-translated offense (off600_mle) averages about −51 runs per 600, and its
+shrunk blends pull toward 0, so they shrink toward the wrong mean (unshrunk predicts next
+season's translated offense 14% better). Against the model's target, next season's MLB offense,
+the unshrunk and shrunk versions tie (19.36 vs 19.33), and the MLB blend s200r_off600 beats both
+(18.32), so it does not matter for the forecast.
+
 ## Where the remaining rate error is (`marcel_ml_il_sim`, 2012-2026)
 
 Team rate error ("perfect playing time") split by player group, each group's share = its team
