@@ -1,5 +1,6 @@
-"""Pitch value from its parts, for experiments (docs/R&D/stuff_models.md, "Predict the parts of
-a pitch's value").
+"""Pitch value from its parts (docs/R&D/stuff_models.md, "Predict the parts of a pitch's value").
+Its grades replace the raw Statcast inputs in the production pitcher rate model (FEATURES,
+`features`; adopted 2026-12-06).
 
 Pitch value version 2 maps each pitch straight to its run value, which is mostly noise: the
 outcome turns on whether the pitch is swung at, missed, taken for a strike, fouled or put in
@@ -28,6 +29,11 @@ to s, out of fold by pitcher, each fold's models fitted on up to MAX_FIT pitches
 E at its location (pitching) and averaged over DRAWS league locations for its pitch group and
 count (stuff), and the parts' stuff values (sw, wh as whiffs per pitch, cs as called strikes per
 pitch, q). Saved per pitch to OUT_DIR / pitches and per pitcher-season to OUT_DIR.
+
+Rate inputs for target season t (`features`; pitch-weighted, centered on each season): for the
+recombined stuff and pitching values and the parts, last graded season's grade shrunk by SHRINK
+pitches (ppl_*) and the pitch-weighted average of the last three graded seasons shrunk the same
+(ppa_*), with pitches graded (ppl_n, ppa_n). 2020 has no grades (2021 reads 2019).
 """
 
 from __future__ import annotations
@@ -48,6 +54,11 @@ log = logging.getLogger(__name__)
 OUT_DIR = GRADES_DIR / "pitch_parts"
 PITCHES_OUT = OUT_DIR / "pitches"
 MAX_FIT = 400_000
+GRADES = ("pitching", "stuff", "sw", "wh", "cs", "q")
+SHRINK = 300.0                  # pitches
+FIRST_TARGET = 2016             # grades start in 2015
+FEATURES = ([f"ppl_{c}" for c in GRADES] + ["ppl_n"] + [f"ppa_{c}" for c in GRADES]
+            + ["ppa_n"])
 DRAWS = 4
 SWINGS = {"foul", "foul_tip", "hit_into_play", "swinging_strike", "swinging_strike_blocked"}
 WHIFFS = {"foul_tip", "swinging_strike", "swinging_strike_blocked"}
@@ -176,3 +187,45 @@ def build(season: int) -> pd.DataFrame:
 def load_grades() -> pd.DataFrame:
     return pd.concat([pd.read_parquet(f) for f in sorted(OUT_DIR.glob("season=*.parquet"))],
                      ignore_index=True)
+
+
+def grade() -> list[int]:
+    """Grade every season with pitches (and the two before it, as available) that has no
+    grades yet; returns the seasons graded. 2020 is skipped (shortened)."""
+    have = {int(f.stem.split("=")[1]) for f in OUT_DIR.glob("season=*.parquet")}
+    done = []
+    for season in v2.gradable():
+        if season in have or season == 2020 or season < v1.FIRST_SEASON:
+            continue
+        build(season)
+        done.append(season)
+    return done
+
+
+def features() -> pd.DataFrame:
+    """season (target), mlbam_id and FEATURES, for every target season from FIRST_TARGET to the
+    season after the last graded one."""
+    g = load_grades()
+    for c in GRADES:
+        g[c] = g[c] - (g[c] * g["n"]).groupby(g["season"]).transform("sum") \
+            / g["n"].groupby(g["season"]).transform("sum")
+    graded = sorted(g["season"].unique())
+    by = g.set_index(["season", "mlbam_id"])
+    rows = []
+    for t in range(FIRST_TARGET, max(graded) + 2):
+        prior = [s for s in graded if s < t][-3:]
+        if not prior:
+            continue
+        last = by.loc[prior[-1]]
+        f = pd.DataFrame(index=last.index)
+        for c in GRADES:
+            f[f"ppl_{c}"] = last[c] * last["n"] / (last["n"] + SHRINK)
+        f["ppl_n"] = last["n"]
+        three = g[g["season"].isin(prior)]
+        n3 = three.groupby("mlbam_id")["n"].sum()
+        for c in GRADES:
+            s3 = (three[c] * three["n"]).groupby(three["mlbam_id"]).sum()
+            f = f.join((s3 / (n3 + SHRINK)).rename(f"ppa_{c}"), how="outer")
+        f = f.join(n3.rename("ppa_n"), how="outer")
+        rows.append(f.reset_index().assign(season=t))
+    return pd.concat(rows, ignore_index=True)[["season", "mlbam_id", *FEATURES]]

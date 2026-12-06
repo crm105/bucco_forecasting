@@ -247,6 +247,10 @@ def _fit_ml(args: argparse.Namespace) -> None:
         from bucco.models.ml import pitch_value_v2
 
         pitch_value_v2.grade()          # only seasons missing or graded by an older model
+    if "pitchers" in args.targets and "pitch_parts" in pitchers.PRODUCTION_EXTRA:
+        from bucco.models.ml import pitch_parts
+
+        pitch_parts.grade()             # only seasons not yet graded
     for family, module in (("pitchers", pitchers), ("hitters", hitters)):
         if family not in args.targets:
             continue

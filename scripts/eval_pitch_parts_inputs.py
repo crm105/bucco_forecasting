@@ -1,19 +1,17 @@
 """Pitch-parts grades as pitcher rate inputs (docs/R&D/stuff_models.md, "Predict the parts of a
 pitch's value"). Rate model only (the innings model is not refitted).
 
-Variants of the production rate fit (pitchers.PRODUCTION_EXTRA inputs, trained on everyone who
-pitched, early stopping off), against production's saved walk-forward predictions:
+Variants of the production rate fit as it was before the replacement was adopted (2026-12-06;
+BEFORE inputs, trained on everyone who pitched, early stopping off), against that fit's saved
+walk-forward predictions (`baseline`; before adoption, pitchers.load_rate_all()):
 * parts: production inputs plus the parts grades;
 * parts_no_statcast: the raw Statcast pitcher inputs (features.statcast("pitcher"): contact
   against, whiff and chase rates, speed, spin and break) replaced by the parts grades. A tie here
   is a simplification: fewer, sharper inputs.
 
-Parts inputs for target season t, from bucco.models.ml.pitch_parts grades (pitch-weighted,
-centered on each season): for the recombined stuff and pitching values and the parts (swings,
-whiffs and called strikes per pitch, contact quality), last graded season's grade shrunk by
-SHRINK pitches (ppl_*) and the pitch-weighted average of the last three graded seasons shrunk
-the same (ppa_*), with pitches graded (ppl_n, ppa_n). 2020 has no grades (2021 reads 2019).
-Grades start in 2015, so targets before 2016 have none: they are production's, not refitted.
+Parts inputs: pitch_parts.features (pitch_parts.FEATURES). Grades start in 2015, so targets
+before 2016 have none: they are the baseline's, not refitted. parts_no_statcast is the
+production rate model since 2026-12-06 (pitchers.PRODUCTION_EXTRA).
 
 Scored: rate RMSE (runs per 9, centered, innings-weighted) by target season for 30+ IP and
 everyone who pitched, and 2016-26 by group: relievers (three-season start share under half),
@@ -37,37 +35,8 @@ from bucco.models.ml import features as fx
 from bucco.models.ml import pitchers as mlp
 
 OUT = CACHE_DIR / "derived" / "pitch_parts_inputs.pkl"
-GRADES = ["pitching", "stuff", "sw", "wh", "cs", "q"]
-SHRINK = 300.0
-FIRST_TARGET = 2016
-
-
-def inputs() -> pd.DataFrame:
-    """season (target), mlbam_id, ppl_* and ppa_* inputs."""
-    g = pitch_parts.load_grades()
-    for c in GRADES:
-        g[c] = g[c] - (g[c] * g["n"]).groupby(g["season"]).transform("sum") \
-            / g["n"].groupby(g["season"]).transform("sum")
-    graded = sorted(g["season"].unique())
-    by = g.set_index(["season", "mlbam_id"])
-    rows = []
-    for t in range(FIRST_TARGET, max(graded) + 2):
-        prior = [s for s in graded if s < t][-3:]
-        if not prior:
-            continue
-        last = by.loc[prior[-1]]
-        f = pd.DataFrame(index=last.index)
-        for c in GRADES:
-            f[f"ppl_{c}"] = last[c] * last["n"] / (last["n"] + SHRINK)
-        f["ppl_n"] = last["n"]
-        three = g[g["season"].isin(prior)]
-        n3 = three.groupby("mlbam_id")["n"].sum()
-        for c in GRADES:
-            s3 = (three[c] * three["n"]).groupby(three["mlbam_id"]).sum()
-            f = f.join((s3 / (n3 + SHRINK)).rename(f"ppa_{c}"), how="outer")
-        f = f.join(n3.rename("ppa_n"), how="outer")
-        rows.append(f.reset_index().assign(season=t))
-    return pd.concat(rows, ignore_index=True)
+FIRST_TARGET = pitch_parts.FIRST_TARGET
+BEFORE = ("org_error", "staff_ip", "recent_form")    # production inputs before 2026-12-06
 
 
 def report(rate: pd.DataFrame, preds: dict[str, pd.DataFrame], first: int = FIRST_TARGET) -> None:
@@ -134,20 +103,29 @@ def report(rate: pd.DataFrame, preds: dict[str, pd.DataFrame], first: int = FIRS
     print("\nSeasons better than production (30+ IP, 2016-26):", wins)
 
 
+def baseline() -> pd.DataFrame:
+    """The pre-adoption production rate predictions (season, mlbam_id, pred), saved in OUT under
+    "before" the first time (before adoption, from pitchers.load_rate_all)."""
+    saved = pickle.load(open(OUT, "rb")) if OUT.exists() else {}  # noqa: SIM115
+    if "before" not in saved:
+        saved["before"] = mlp.load_rate_all().rename(columns={"ml_runs9": "pred"})
+        with open(OUT, "wb") as fh:
+            pickle.dump(saved, fh)
+    return saved["before"]
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     names = sys.argv[1:] or ["parts", "parts_no_statcast"]
-    extra = mlp.extra_frame(mlp.PRODUCTION_EXTRA)
-    pp = inputs()
-    rate, _ = mlp.frames(extra=extra.merge(pp, on=["season", "mlbam_id"], how="outer"))
+    rate, _ = mlp.frames(extra=mlp.extra_frame((*BEFORE, "pitch_parts")))
     upcoming = int(rate["season"].max())
-    base = mlp.features("rate", extra=mlp.PRODUCTION_EXTRA)
-    ppc = [c for c in pp.columns if c.startswith(("ppl_", "ppa_"))]
+    base = mlp.features("rate", extra=BEFORE)
+    ppc = list(pitch_parts.FEATURES)
     feats = {"parts": [*base, *ppc],
              "parts_no_statcast": [c for c in base if c not in set(fx.statcast("pitcher"))]
              + ppc}
     targets = [t for t in range(FIRST_TARGET, upcoming + 1) if t not in core.SHORTENED]
-    prod = mlp.load_rate_all().rename(columns={"ml_runs9": "pred"})
+    prod = baseline()
     saved = pickle.load(open(OUT, "rb")) if OUT.exists() else {}  # noqa: SIM115
     train = rate[(rate["season"] >= mlp.FIRST_TRAIN["rate"]) & (rate["vol"] > 0)
                  & rate["y"].notna()]

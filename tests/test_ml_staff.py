@@ -57,4 +57,4 @@ def test_groups_of_reads_a_fitted_models_inputs():
     assert staff.groups_of(["age", "org_err9", "team_move", "staff_ip9"]) == ["org_error",
                                                                               "staff_ip"]
     assert staff.groups_of(["age", "team_move"]) == []
-    assert pitchers.PRODUCTION_EXTRA == ("org_error", "staff_ip", "recent_form")
+    assert pitchers.PRODUCTION_EXTRA == ("org_error", "staff_ip", "recent_form", "pitch_parts")

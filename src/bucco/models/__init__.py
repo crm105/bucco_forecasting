@@ -55,7 +55,7 @@ REGISTRY = {
 # (docs/R&D/ml_without_marcel.md); _depth: each team's replacement-level innings valued by its
 # organization's projected depth (bucco.models.depth_credit), a channel for depth gains.
 # Pitcher rates and innings take staff context and late-season stuff (pitchers.PRODUCTION_EXTRA,
-# from 2026-12-04).
+# from 2026-12-04); the rate model takes pitch-parts grades in place of raw Statcast (2026-12-06).
 FRONTIER = "ml_il_sim_depth"
 
 __all__ = [

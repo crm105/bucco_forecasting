@@ -242,7 +242,7 @@ Last season's grades (shrunk by 300 pitches) as predictors, each target season h
 
 Not adopted:
 - **Added, the parts grades lose.**
-- **In place of raw Statcast, a tie** with 143 fewer inputs (20 Savant metrics in seven forms each, plus three sample counts, replaced by 14 grade inputs). Per-pitch grading runs once per season, about 6 minutes; the rate refit, the fast loop, would carry 35% fewer inputs (refit time not measured). A candidate, not adopted: next checks are refit time and a version that keeps the Savant contact inputs (the replacement loses on starters, +0.28%).
+- **In place of raw Statcast, a tie** (adopted 2026-12-06, below) with 143 fewer inputs (20 Savant metrics in seven forms each, plus three sample counts, replaced by 14 grade inputs). Per-pitch grading runs once per season, about 6 minutes; the rate refit, the fast loop, would carry 35% fewer inputs (refit time not measured). A candidate, not adopted: next checks are refit time and a version that keeps the Savant contact inputs (the replacement loses on starters, +0.28%).
 - **Thin-history pitchers** (0–100 prior MLB IP), where steadier grades should pay, gain nothing.
 - **Pitchers 25 and under:** the one consistent hint, −0.7% and −0.9%, within the season-to-season swings.
 
@@ -252,6 +252,17 @@ Not adopted:
 - *Not weaker grades:* the 2022 grades predict 2023 outcomes as well as other seasons' grades predict theirs (stuff 0.34, pitching 0.27 correlation).
 - *Not one grade:* added alone, every grade makes 2023 slightly worse (+0.1% to +0.5%) and 2024 slightly better (−0.1% to −0.5%).
 The trees combine the grades in ways learned through 2022 that did not carry to 2023. The 2023 rule changes (pitch clock, shift ban) are the obvious suspect but untested. In the other direction, 2018 gains 1.4%, so 2023 sits at the edge of the usual season-to-season spread.
+
+**Adopted 2026-12-06: parts in place of raw Statcast** (`pitchers.PRODUCTION_EXTRA` gains `pitch_parts`; rate model only, the innings model keeps its Statcast inputs). The 2009–26 rate predictions are the evaluated ones (same inputs, order and settings); 2026 was graded for the 2027 inputs. Refit and frontier backtest:
+
+| | Before | After |
+|---|---|---|
+| Pitcher rate RMSE, 30+ IP, 2012–26 | 0.765 | 0.766 |
+| Pitcher innings RMSE, 2012–26 (bias) | 37.73 (+0.17) | 37.68 (+0.05) |
+| Team wins RMSE, 2012–26 | 9.347 | 9.310 |
+| Team wins RMSE, 2022–26 | 9.67 | 9.55 |
+
+By season (team wins RMSE change): 2012–16 unchanged (no grades to learn from), 2017 −0.10, 2018 −0.02, 2019 −0.04, 2021 +0.19, 2022 −0.19, 2023 −0.12, 2024 −0.15, 2025 −0.23, 2026 +0.11: better in 7 of 9. The team gain comes with a tied pitcher rate, so it is not the rate model being more accurate per pitcher; the 2027 forecast projects the top starters less extremely (Skenes 4.3 to 3.7 WAR, Jones 3.8 to 3.2) and teams moved by up to 2.4 wins (sd 1.1). Reasons to adopt: the tie at player level, a smaller rate fit, better grades now feed the model directly, and the team backtest.
 
 The frontier gets the same skill from strikeout and walk history and Statcast rates (the same wall as versions 1 and 2). Of the stuff routes, only sequencing (below) is untried.
 

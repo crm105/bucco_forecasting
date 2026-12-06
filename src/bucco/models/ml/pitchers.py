@@ -21,7 +21,8 @@ faced, innings, starts, games, their MLB parts, start share, the four FIP run pa
 batters faced against each league, ground-out share, the share in the minors and their level,
 injured-list days, stints and 60-day stints), totals and plain averages over 2 to 4 seasons,
 last season's second half, and Statcast (contact against, whiff and chase rates, pitch speed,
-spin and break; three seasons, their average and the latest change; from 2016).
+spin and break; three seasons, their average and the latest change; from 2016). In production
+the rate model takes the pitch-parts grades in place of Statcast (PRODUCTION_EXTRA).
 
 `marcel=True` adds Marcel's rate, WAR per 180 innings, start share and our pipeline's innings
 (baseline innings x availability) as inputs (MARCEL), for comparison only.
@@ -60,12 +61,18 @@ RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form", "team_offense")  # optional, for experiments
+EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form", "team_offense",
+         "pitch_parts")  # optional, for experiments
 # the optional inputs in the production fit, adopted 2026-12-04: staff context (team pitching
 # WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins tied; docs/R&D/staff_effect.md)
 # and late-season stuff (rate RMSE 0.7868 to 0.7862, a tie, kept so better stuff grades carry
 # through; docs/R&D/stuff_models.md). recent_form needs pitch_value v2's per-pitch grades.
-PRODUCTION_EXTRA = ("org_error", "staff_ip", "recent_form")
+# pitch_parts, adopted 2026-12-06: the pitch-parts grades in place of the raw Statcast inputs in
+# the rate model (373 to 244 inputs; rate RMSE 2016-26 0.7910 to 0.7915, a tie, kept for the
+# smaller fit and so better grades carry through; docs/R&D/stuff_models.md). The innings model
+# keeps the Statcast inputs and does not take the grades.
+PRODUCTION_EXTRA = ("org_error", "staff_ip", "recent_form", "pitch_parts")
+RATE_ONLY = ("pitch_parts",)    # extra groups the innings model does not take
 # How the rate model is fitted (`rate_mode`), for experiments (docs/R&D/calibration.md):
 # "single", one model of runs per 9; "parts", one model per FIP part (PARTS: strikeout, walk,
 # home-run and other runs per 9, park-neutral, which sum to the target) with the predictions
@@ -79,23 +86,26 @@ def extra_names(extra=()) -> list[str]:
     """The inputs of the optional groups in `extra` (EXTRA): "framing", catcher framing
     (bucco.models.ml.framing); "org_error", "staff" and "staff_ip", staff context
     (bucco.models.ml.staff); "recent_form", late-season stuff (bucco.models.ml.recent_form);
-    "team_offense", the Opening Day team's projected offense (bucco.models.ml.team_offense)."""
+    "team_offense", the Opening Day team's projected offense (bucco.models.ml.team_offense);
+    "pitch_parts", pitch-parts grades (bucco.models.ml.pitch_parts), which replace the raw
+    Statcast inputs in the rate model (`features`)."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
-    from bucco.models.ml import framing, recent_form, staff, team_offense
+    from bucco.models.ml import framing, pitch_parts, recent_form, staff, team_offense
 
     out = list(framing.FEATURES) if "framing" in extra else []
     out += list(recent_form.FEATURES) if "recent_form" in extra else []
     out += list(team_offense.FEATURES) if "team_offense" in extra else []
-    return out + staff.names([g for g in extra if g in staff.GROUPS])
+    out += staff.names([g for g in extra if g in staff.GROUPS])
+    return out + (list(pitch_parts.FEATURES) if "pitch_parts" in extra else [])
 
 
 def extra_frame(extra=()) -> pd.DataFrame | None:
     """season, mlbam_id and `extra_names(extra)`, or None."""
     if not extra_names(extra):
         return None
-    from bucco.models.ml import framing, recent_form, staff, team_offense
+    from bucco.models.ml import framing, pitch_parts, recent_form, staff, team_offense
 
     frames = []
     if "framing" in extra:
@@ -107,6 +117,8 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
     groups = [g for g in extra if g in staff.GROUPS]
     if groups:
         frames.append(staff.features(groups))
+    if "pitch_parts" in extra:
+        frames.append(pitch_parts.features())
     out = frames[0]
     for f in frames[1:]:
         out = out.merge(f, on=["season", "mlbam_id"], how="outer")
@@ -116,8 +128,14 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
 def features(model: str, marcel: bool = False, stuff=(), extra=()) -> list[str]:
     """Inputs of "rate" or "innings", with Marcel's (MARCEL; rate: his rate and start share) if
     `marcel`, the arsenal inputs named in `stuff` (features.STUFF) and the optional inputs in
-    `extra` (EXTRA)."""
-    base = RATE_FEATURES if model == "rate" else INNINGS_FEATURES
+    `extra` (EXTRA). With "pitch_parts", the rate model drops the raw Statcast inputs
+    (features.statcast("pitcher")); the innings model takes neither change (RATE_ONLY)."""
+    if model == "rate":
+        drop = set(fx.statcast("pitcher")) if "pitch_parts" in extra else set()
+        base = [c for c in RATE_FEATURES if c not in drop]
+    else:
+        base = INNINGS_FEATURES
+        extra = tuple(g for g in extra if g not in RATE_ONLY)
     more = (["marcel_fip9", "start_share"] if model == "rate" else MARCEL) if marcel else []
     return base + more + fx.stuff_features(stuff) + extra_names(extra)
 

@@ -9,7 +9,7 @@ launch-angle bin (3 mph by 4 degrees), summed over his tracked batted balls; unt
 balls count their actual result. Scaled per season so the league's expected home runs equal its home
 runs, and park-free by construction (exit speed and angle, not the fence).
 
-Variants of the production rate fit (pitchers.PRODUCTION_EXTRA inputs, everyone who pitched,
+Variants of the production rate fit as of 2026-12-06 before pitch parts (BEFORE inputs, everyone who pitched,
 early stopping off), all scored on the actual target against production's saved predictions:
 * xhr_target: trained on the target with the home-run part replaced by expected home runs,
   -13/9 x (xHR - league park-neutral rate x BF) per 9 innings (training seasons from 2015; earlier
@@ -31,7 +31,7 @@ import sys
 
 import duckdb
 import pandas as pd
-from eval_pitch_parts_inputs import report
+from eval_pitch_parts_inputs import BEFORE, baseline, report
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
 from bucco.models.ml import core
@@ -104,7 +104,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     names = sys.argv[1:] or ["xhr_target", "xhr_input", "xhr_both"]
     x = xhr()
-    extra = mlp.extra_frame(mlp.PRODUCTION_EXTRA).merge(inputs(x), on=["season", "mlbam_id"],
+    extra = mlp.extra_frame(BEFORE).merge(inputs(x), on=["season", "mlbam_id"],
                                                         how="outer")
     rate, _ = mlp.frames(extra=extra)
     upcoming = int(rate["season"].max())
@@ -113,12 +113,12 @@ def main() -> None:
                                                         how="left")
     shift = ((d["xhr_runs"] - d["hr_runs"]) / d["target_ip"].where(d["target_ip"] > 0) * 9)
     rate["y_x"] = rate["y"] + shift.fillna(0.0).to_numpy()
-    base = mlp.features("rate", extra=mlp.PRODUCTION_EXTRA)
+    base = mlp.features("rate", extra=BEFORE)
     xin = ["xhr700_1", "xhr700_3", "xhr_bf3"]
     spec = {"xhr_target": ("y_x", base), "xhr_input": ("y", [*base, *xin]),
             "xhr_both": ("y_x", [*base, *xin])}
     targets = [t for t in range(FIRST_TARGET, upcoming + 1) if t not in core.SHORTENED]
-    prod = mlp.load_rate_all().rename(columns={"ml_runs9": "pred"})
+    prod = baseline()
     saved = pickle.load(open(OUT, "rb")) if OUT.exists() else {}  # noqa: SIM115
     m = rate["y"].notna() & (rate["vol"] > 0)
     q = rate[m & (rate["vol"] >= 30)]
