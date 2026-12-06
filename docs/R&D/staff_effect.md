@@ -332,6 +332,28 @@ are pitching well), the same survivor effect found in the rate models' training 
 (calibration.md); check it by comparing pitchers who kept their projected innings with those who
 lost them, by team quality.
 
+### Open ideas, not run (2026-12-06)
+
+The batting link is a proxy: hitter projections carry no information about a team's pitchers or
+coaches, so +0.34 per win means team offense tracks something that also moves its pitchers
+(payroll, front office, contention). A pitcher fit with a team-batting input would model the
+proxy, not a mechanism, and is dropped. Ideas raised, in the order proposed:
+
+1. **Kept vs lost innings, by team quality** (proposed above). Superseded by 2: it still leans on
+   team batting as the quality measure.
+2. **Usage, tested directly, no hitters involved.** Mechanism: managers respond to results, so
+   a struggling pitcher loses starts or is sent down and one pitching well gains innings; scoring
+   with actual innings tilts them toward whoever did well, more so on teams with depth to swap
+   in. Checks:
+   - does a pitcher's first-half performance predict his second-half innings beyond his
+     projected innings?
+   - is that response stronger with the team's projected pitching depth (the depth projections)?
+   - does the team pitching error shrink when scored with projected rather than actual innings?
+     The published forecast uses projected innings: if the compression mostly disappears there,
+     it is an evaluation artifact with nothing to fix in the model.
+3. **Framing attribution** (next section, when written): framing inside pitcher strikeouts and
+   walks, measured per pitch rather than per team.
+
 ### Parks: a small part (2026-12-04)
 
 Projections and the actual team WAR they are scored against are both park-neutral (`war_approx_neutral`), so parks enter the team error only if a park factor is mis-estimated. Because a team plays in the same park every year, such a miss would persist like the organization effect.
