@@ -198,9 +198,10 @@ source_labels:
     fielding run value, Steamer and ZiPS where there is none)
   ml_il: >-
     Our own learned models from players' history alone, no Marcel (hitters' PA and offense,
-    pitchers' innings and rates, with Statcast inputs; each player's injured-list time drawn from
-    a learned injury model and lineups and staffs re-optimized in each of 50 simulated seasons;
-    fielding from Statcast fielding run value, Steamer and ZiPS where there is none)
+    pitchers' innings and rates, with Statcast inputs, pitcher rates from our pitch-by-pitch
+    grades; each player's injured-list time drawn from a learned injury model and lineups and
+    staffs re-optimized in each of 50 simulated seasons; fielding from Statcast fielding run
+    value, Steamer and ZiPS where there is none)
   ml_il_steamer: >-
     A comparison model, not our forecast: our learned models with every player's rate (hitters'
     offense, pitchers' runs saved) an even average of ours and Steamer's; playing time, injured-
