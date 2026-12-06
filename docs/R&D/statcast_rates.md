@@ -237,3 +237,26 @@ skills, minor-league pitches).
   skills 5–15% for 0.15% of offense, so 1% in one season has no room. And 2022's skills do not
   move at all, so 2020 does not explain ×3's 2022 offense loss (+0.36), which leaves the
   refit-spread explanation.
+
+### 2× half-lives, with and without the 2020 discount: ties; half-life search closed (2026-12-06)
+
+scripts/eval_hitter_2x.py: Replace refitted at ×2, with 2020's events at full weight and at the
+derived per-skill discount (capped at 1), against production (×1, 2020 full), all trained on
+everyone who played with early stopping off. Targets before 2016 have no skill inputs and are
+production's. Offense, centered RMSE per 600 PA over everyone who played:
+
+| | 2012–26 | 2016–26 | 2022–26 | Old 100+ PA cut |
+|---|---|---|---|---|
+| ×1 (production) | 18.155 | 18.265 | 17.888 | 16.191 |
+| ×2 | 18.146 (−0.05%) | 18.252 (−0.07%) | 17.889 (+0.01%) | 16.174 |
+| ×2, 2020 discounted | 18.161 (+0.04%) | 18.274 (+0.05%) | 17.927 (+0.22%) | 16.205 |
+
+By season against production: ×2 −0.120 (2021), −0.042, +0.003, +0.049, −0.066, +0.062 (2026);
+discounted −0.091, −0.028, +0.009, +0.078, −0.104, +0.241.
+
+The two ×2 fits differ only in 2020's weight, which the skill check shows leaves skills from 2023
+on unchanged, yet 2026 moves 0.18 between them: a single season moves up to about 0.2 from the
+tuning landing differently alone. That covers every season above and ×3's 2022 (+0.36). ×1, ×2
+and ×3 tie on offense though longer half-lives predict the skills better; the season-level
+history the model also sees appears to carry the slow part. **×1 with 2020 at full weight stays;
+the half-life search is closed.** Read single-season moves under about 0.2 as noise.
