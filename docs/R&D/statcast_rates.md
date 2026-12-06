@@ -260,3 +260,31 @@ tuning landing differently alone. That covers every season above and ×3's 2022 
 and ×3 tie on offense though longer half-lives predict the skills better; the season-level
 history the model also sees appears to carry the slow part. **×1 with 2020 at full weight stays;
 the half-life search is closed.** Read single-season moves under about 0.2 as noise.
+
+### Phase 2, minor-league pitches: ceiling check, no signal (2026-12-06)
+
+scripts/ceiling_milb_hitter_skills.py, before building anything: do a hitter's minor-league
+Statcast skills (Savant's minor-league pitches: Triple-A in full from 2023, a third of 2022;
+Florida State League from 2021; no bat tracking) explain the production offense model's error
+the next season? Per hitter, season and level, each skill's mean centered on its level and
+season and shrunk by the MLB shrink; target the offense residual (centered, PA-weighted),
+target seasons 2022–26; each input set by PA-weighted ridge on the other seasons, scored on the
+held-out one.
+
+Sample: 1,172 hitter-seasons with 50+ minor-league Statcast PA the season before (726 of them
+with under 100 MLB PA), nearly all Triple-A: only 7 Single-A hitters played in MLB the next
+season. Correlation of each Triple-A skill with the residual: all within ±0.06 (largest:
+zone swing 0.055, whiff −0.045, strikeouts −0.043, xwOBA 0.035). At 0.055 the most a single
+skill could remove is 0.3% of that group's squared error, about 0.03% overall.
+
+| Inputs | Minor-league Statcast 50+ PA | ... under 100 MLB PA | Everyone who played |
+|---|---|---|---|
+| none: production RMSE | 20.74 | 24.23 | 17.89 |
+| xwOBA | +0.19% | +0.06% | +0.09% |
+| discipline (k, bb, chase, whiff) | +0.33% | +0.15% | +0.15% |
+| contact quality (ev, hard, barrel, xwOBA) | +0.55% | +0.48% | +0.25% |
+| all fifteen | +0.94% | +0.78% | +0.46% |
+
+Every set makes the held-out error worse, as with minor-league stuff for pitchers
+(stuff_models.md): the model's translated minor-league lines (strikeout, walk, home-run rates,
+ISO, BABIP, offense per 600) already carry what the pitch-level readings say. Phase 2 not built.
