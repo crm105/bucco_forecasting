@@ -70,34 +70,11 @@ def inputs() -> pd.DataFrame:
     return pd.concat(rows, ignore_index=True)
 
 
-def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    names = sys.argv[1:] or ["parts", "parts_no_statcast"]
-    extra = mlp.extra_frame(mlp.PRODUCTION_EXTRA)
-    pp = inputs()
-    rate, _ = mlp.frames(extra=extra.merge(pp, on=["season", "mlbam_id"], how="outer"))
+def report(rate: pd.DataFrame, preds: dict[str, pd.DataFrame], first: int = FIRST_TARGET) -> None:
+    """Rate RMSE of each variant in `preds` (season, mlbam_id, pred; the first is the baseline)
+    by target season and, from `first`, by group. `rate`: pitchers.frames' rate rows."""
+    names = list(preds)[1:]
     upcoming = int(rate["season"].max())
-    base = mlp.features("rate", extra=mlp.PRODUCTION_EXTRA)
-    ppc = [c for c in pp.columns if c.startswith(("ppl_", "ppa_"))]
-    feats = {"parts": [*base, *ppc],
-             "parts_no_statcast": [c for c in base if c not in set(fx.statcast("pitcher"))]
-             + ppc}
-    targets = [t for t in range(FIRST_TARGET, upcoming + 1) if t not in core.SHORTENED]
-    prod = mlp.load_rate_all().rename(columns={"ml_runs9": "pred"})
-    saved = pickle.load(open(OUT, "rb")) if OUT.exists() else {}  # noqa: SIM115
-    train = rate[(rate["season"] >= mlp.FIRST_TRAIN["rate"]) & (rate["vol"] > 0)
-                 & rate["y"].notna()]
-    for name in names:
-        if name in saved:
-            continue
-        print(f"Fitting {name} ({len(feats[name])} inputs)", flush=True)
-        new = core.walk_forward(train, rate, feats[name], targets, centered=True,
-                                early_stopping=False)
-        saved[name] = pd.concat([prod[prod["season"] < FIRST_TARGET], new], ignore_index=True)
-        with open(OUT, "wb") as fh:
-            pickle.dump(saved, fh)
-
-    preds = {"production": prod, **{n: saved[n] for n in names}}
     rows = rate[rate["y"].notna() & (rate["vol"] > 0) & (rate["season"] >= 2012)
                 & (rate["season"] < upcoming) & ~rate["season"].isin(core.SHORTENED)].copy()
     prior = rows[["y1_mlb_ip", "y2_mlb_ip", "y3_mlb_ip"]].fillna(0.0).sum(axis=1)
@@ -115,10 +92,10 @@ def main() -> None:
             xc = x[x["vol"] >= lo] if lo else x
             col = {s: core.rmse(g["pred"], g, centered=True) for s, g in xc.groupby("season")}
             col["2012-26"] = core.rmse(xc["pred"], xc, centered=True)
-            late = xc[xc["season"] >= FIRST_TARGET]
+            late = xc[xc["season"] >= first]
             col["2016-26"] = core.rmse(late["pred"], late, centered=True)
             res[(cut, name)] = col
-        late = x[(x["season"] >= FIRST_TARGET) & (x["vol"] >= mlp.MIN_RATE_IP)]
+        late = x[(x["season"] >= first) & (x["vol"] >= mlp.MIN_RATE_IP)]
         late = late.assign(pred_c=late["pred"])
         g = {}
         for label, m in (("all", late["season"] > 0), ("relievers", late["reliever"]),
@@ -153,8 +130,38 @@ def main() -> None:
     print(pd.DataFrame(out).T.to_string(float_format=lambda v: f"{v:.4f}"))
     wins = {n: int(sum((t[("30+ IP", n)].drop(["2012-26", "2016-26"])
                         < t[("30+ IP", "production")].drop(["2012-26", "2016-26"]))
-                       .loc[lambda s: s.index >= FIRST_TARGET])) for n in names}
+                       .loc[lambda s: s.index >= first])) for n in names}
     print("\nSeasons better than production (30+ IP, 2016-26):", wins)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    names = sys.argv[1:] or ["parts", "parts_no_statcast"]
+    extra = mlp.extra_frame(mlp.PRODUCTION_EXTRA)
+    pp = inputs()
+    rate, _ = mlp.frames(extra=extra.merge(pp, on=["season", "mlbam_id"], how="outer"))
+    upcoming = int(rate["season"].max())
+    base = mlp.features("rate", extra=mlp.PRODUCTION_EXTRA)
+    ppc = [c for c in pp.columns if c.startswith(("ppl_", "ppa_"))]
+    feats = {"parts": [*base, *ppc],
+             "parts_no_statcast": [c for c in base if c not in set(fx.statcast("pitcher"))]
+             + ppc}
+    targets = [t for t in range(FIRST_TARGET, upcoming + 1) if t not in core.SHORTENED]
+    prod = mlp.load_rate_all().rename(columns={"ml_runs9": "pred"})
+    saved = pickle.load(open(OUT, "rb")) if OUT.exists() else {}  # noqa: SIM115
+    train = rate[(rate["season"] >= mlp.FIRST_TRAIN["rate"]) & (rate["vol"] > 0)
+                 & rate["y"].notna()]
+    for name in names:
+        if name in saved:
+            continue
+        print(f"Fitting {name} ({len(feats[name])} inputs)", flush=True)
+        new = core.walk_forward(train, rate, feats[name], targets, centered=True,
+                                early_stopping=False)
+        saved[name] = pd.concat([prod[prod["season"] < FIRST_TARGET], new], ignore_index=True)
+        with open(OUT, "wb") as fh:
+            pickle.dump(saved, fh)
+
+    report(rate, {"production": prod, **{n: saved[n] for n in names}})
 
 
 if __name__ == "__main__":

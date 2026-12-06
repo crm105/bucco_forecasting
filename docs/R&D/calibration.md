@@ -197,3 +197,36 @@ coverage 0.79. The 2027 Pirates: 82.4 → 83.2 wins, 10th → 9th.
 
 Open: the PA and innings models fit more than 10,000 roster rows, so they already use early
 stopping; whether turning it off helps them is a separate question.
+
+## Where the pitcher rate error is: noise, and an even spread (2026-12-06)
+
+`scripts/split_rate_error.py` splits the frontier rate model's squared error (production walk-forward predictions, runs per 9, centered by season, innings-weighted, 30+ IP, 2016–26 without 2020) into two parts:
+- **Sampling noise:** the chance variation of a FIP-based runs per 9 over a pitcher's batters faced, even with his talent known. It is computed from the league's strikeout, walk plus hit-batter and home-run rates per batter faced: about 28.5 / IP, ±0.44 runs per 9 at 150 innings and ±0.69 at 60. It leaves out the target's other part, so it understates the noise a little. Home runs, weighted 13, are about three-quarters of it.
+- **Excess:** everything else, talent-estimation error plus real change in talent (aging, injury, new pitches, roles). This is the only part model work can reduce.
+
+| Group | Pitcher-seasons | Share of IP | RMSE | MSE | Noise | Excess | Bias (actual − predicted) |
+|---|---|---|---|---|---|---|---|
+| All | 4,648 | 100% | 0.791 | 0.626 | 0.355 | **0.270** | 0.000 |
+| Starters | 2,405 | 66% | 0.743 | 0.553 | 0.278 | 0.275 | −0.048 |
+| Relievers | 2,243 | 34% | 0.877 | 0.769 | 0.508 | 0.261 | +0.094 |
+| Age 25 and under | 975 | 20% | 0.836 | 0.699 | 0.366 | 0.333 | +0.060 |
+| 26–29 | 1,948 | 42% | 0.782 | 0.612 | 0.357 | 0.255 | 0.000 |
+| 30–33 | 1,221 | 26% | 0.775 | 0.601 | 0.354 | 0.247 | −0.016 |
+| 34 and over | 504 | 12% | 0.776 | 0.602 | 0.335 | 0.267 | −0.071 |
+| 0–100 prior MLB IP | 1,893 | 31% | 0.885 | 0.783 | 0.462 | 0.321 | +0.075 |
+| 101–300 | 1,840 | 37% | 0.801 | 0.642 | 0.379 | 0.262 | +0.015 |
+| Over 300 | 914 | 32% | 0.671 | 0.450 | 0.222 | 0.229 | −0.091 |
+| No IL days last season | 3,015 | 62% | 0.807 | 0.651 | 0.372 | 0.279 | +0.013 |
+| 1–59 IL days | 913 | 22% | 0.766 | 0.587 | 0.318 | 0.269 | −0.041 |
+| 60+ IL days | 720 | 16% | 0.762 | 0.581 | 0.342 | 0.238 | +0.003 |
+| 120+ IL days | 335 | 7% | 0.791 | 0.625 | 0.363 | 0.262 | −0.033 |
+| Fastball down 1+ mph (last vs two back) | 477 | 11% | 0.797 | 0.635 | 0.331 | 0.304 | −0.055 |
+| Fastball within 1 mph | 1,871 | 43% | 0.755 | 0.569 | 0.334 | 0.236 | −0.030 |
+| Fastball up 1+ mph | 444 | 10% | 0.774 | 0.599 | 0.346 | 0.253 | +0.056 |
+
+- **The excess is spread evenly.** Every group sits between 0.23 and 0.33, so no observable group holds a pocket of error that injury or aging inputs could target. Relievers' larger RMSE is all noise (fewer batters).
+- **Thin history is the one clear pocket.** Pitchers 25 and under and those with 0–100 prior MLB IP have about 0.1 more excess per inning than veterans (0.32–0.33 vs 0.23). Better information on young and thin-history pitchers would pay there, yet stuff grades (versions 1–2, parts) and minor-league Statcast have not delivered it.
+- **Injury history is not where the misses are.** Pitchers with 60+ or 120+ IL days the season before have average or below-average excess and no bias, given that they pitched 30+ innings. The rate model already has injured-list days and stints. Injury mostly costs playing time, which the innings model and injury simulation handle.
+- **Biases are small and partly selection.** They range from about ±0.05 to ±0.09 runs per 9; squared, 0.003–0.008, against an excess of 0.27. Selection on the 30+ IP window flatters relievers and the young: those who reached 30 innings did so partly by pitching well. Veterans (over 300 prior IP, 34 and over) and fastballs down 1+ mph come in worse than projected, and fastballs up better. These point the same way as aging and velocity trend, but are small.
+
+So for this target the improvable error is mostly real change and estimation error spread across all pitchers. The concentrated part is thin history. Aging and velocity-trend biases are worth at most a few thousandths of MSE.
