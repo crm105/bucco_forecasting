@@ -27,12 +27,14 @@ from bucco.models.ml import report as mlr
 from bucco.models.ml.core import SHORTENED
 
 OUT = CACHE_DIR / "derived" / "arsenal_experiment"
-VARIANTS = {"frontier": pitchers.PRODUCTION_EXTRA, "pre_staff": (), "framing": ("framing",),
+VARIANTS = {"frontier": pitchers.PRODUCTION_EXTRA, "production": pitchers.PRODUCTION_EXTRA,
+            "pre_staff": (), "framing": ("framing",),
             "org_error": ("org_error",), "staff": ("staff",), "org_staff": ("org_error", "staff"),
             "org_staff_ip": ("org_error", "staff_ip"), "staff_ip": ("staff_ip",),
             "recent_form": (*pitchers.PRODUCTION_EXTRA, "recent_form"),
             "parts": pitchers.PRODUCTION_EXTRA, "role": pitchers.PRODUCTION_EXTRA,
-            "parts_role": pitchers.PRODUCTION_EXTRA}
+            "parts_role": pitchers.PRODUCTION_EXTRA,
+            "team_offense": (*pitchers.PRODUCTION_EXTRA, "team_offense")}
 # rate model fitting (pitchers.RATE_MODES) of the variants that are not "single"
 RATE_MODE = {"parts": "parts", "role": "role", "parts_role": "parts_role"}
 FIRST = 2016

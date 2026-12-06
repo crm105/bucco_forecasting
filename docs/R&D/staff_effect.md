@@ -354,6 +354,56 @@ proxy, not a mechanism, and is dropped. Ideas raised, in the order proposed:
 3. **Framing attribution**: framing inside pitcher strikeouts and walks, measured per pitch
    rather than per team. Ceiling check run, no room (next section).
 
+### Team offense as a pitcher input: no gain (2026-12-06)
+
+The proxy was tried anyway, as a test of whether the rate model can use it:
+bucco.models.ml.team_offense, team_off = the Opening Day team's projected offense in wins (each
+roster batter's learned offense per 600 PA times learned PA, frozen first stage, centered by
+season; from 2012), added to the production pitcher fit (scripts/eval_pitcher_inputs.py
+--variants team_offense; scripts/eval_team_offense.py against production's saved fit).
+
+**Why little was expected.** Per pitcher, team_off correlates +0.026 with the production rate
+error (8,037 pitcher-seasons, 2012–26; in-sample linear gain 0.03%). The team-level link
+(+0.34 wins per win of team offense, with actual innings) mostly sits outside what the rate
+model predicts. Preseason projected offense gives the same link as offense with actual PA
+(+0.34, r +0.28; the two correlate 0.93), so it is not hindsight. Split (pitchers who spent the
+season with their Opening Day team, single team):
+
+| Team pitching error, per win of projected team offense | Slope |
+|---|---|
+| WAR error, everyone | +0.34 |
+| WAR error, single-team pitchers on their Opening Day team | +0.25 |
+| — runs part (FIP runs against projected runs) | +0.17 |
+| — replacement credit (actual role against projected start share) | +0.08 (r +0.29) |
+| The rate model's own error, those pitchers summed by team | about +0.13 |
+
+The other ~0.1 is pitchers not on the Opening Day team (trades, call-ups). Usage (roles,
+acquisitions) carries about half of the team-level link.
+
+**Result.** Pitcher rate RMSE (runs per 9, centered, innings-weighted):
+
+| Target | 30+ IP, production | + team_off | Change | Everyone, change |
+|---|---|---|---|---|
+| 2014 | 0.6778 | 0.6783 | +0.08% | +0.03% |
+| 2015 | 0.6990 | 0.6993 | +0.05% | +0.15% |
+| 2016 | 0.7748 | 0.7759 | +0.15% | +0.16% |
+| 2017 | 0.8106 | 0.8155 | +0.61% | +0.30% |
+| 2018 | 0.7698 | 0.7635 | −0.83% | −0.41% |
+| 2019 | 0.8154 | 0.8214 | +0.74% | +0.26% |
+| 2021 | 0.8183 | 0.8217 | +0.41% | +0.26% |
+| 2022 | 0.7882 | 0.7877 | −0.06% | −0.11% |
+| 2023 | 0.7756 | 0.7778 | +0.29% | +0.11% |
+| 2024 | 0.7856 | 0.7848 | −0.10% | −0.02% |
+| 2025 | 0.7907 | 0.7907 | −0.01% | −0.06% |
+| 2026 | 0.7799 | 0.7755 | −0.57% | −0.26% |
+| 2012–26 | 0.7652 | 0.7657 | +0.07% | +0.03% |
+| 2016–26 | 0.7910 | 0.7916 | +0.08% | +0.03% |
+
+2012–13 are unchanged (no earlier seasons with the input to learn from). Better in 5 of 12
+seasons, worse overall. Team pitching error with actual innings (eval_staff_team.py): RMSE 3.940
+→ 3.953 wins, slope 1.249 → 1.230, teammates coefficient 0.35 → 0.33. Innings tied (37.75).
+Not adopted; the input stays optional (pitchers.EXTRA "team_offense") and off.
+
 ### Framing per pitch: no room in pitcher rates (2026-12-06)
 
 scripts/ceiling_pitch_framing.py. Accounting is already settled (the wins forecast credits

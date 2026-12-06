@@ -60,7 +60,7 @@ RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form")  # optional, for experiments
+EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form", "team_offense")  # optional, for experiments
 # the optional inputs in the production fit, adopted 2026-12-04: staff context (team pitching
 # WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins tied; docs/R&D/staff_effect.md)
 # and late-season stuff (rate RMSE 0.7868 to 0.7862, a tie, kept so better stuff grades carry
@@ -78,14 +78,16 @@ PARTS = ("k", "bb", "hr", "other")
 def extra_names(extra=()) -> list[str]:
     """The inputs of the optional groups in `extra` (EXTRA): "framing", catcher framing
     (bucco.models.ml.framing); "org_error", "staff" and "staff_ip", staff context
-    (bucco.models.ml.staff); "recent_form", late-season stuff (bucco.models.ml.recent_form)."""
+    (bucco.models.ml.staff); "recent_form", late-season stuff (bucco.models.ml.recent_form);
+    "team_offense", the Opening Day team's projected offense (bucco.models.ml.team_offense)."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
-    from bucco.models.ml import framing, recent_form, staff
+    from bucco.models.ml import framing, recent_form, staff, team_offense
 
     out = list(framing.FEATURES) if "framing" in extra else []
     out += list(recent_form.FEATURES) if "recent_form" in extra else []
+    out += list(team_offense.FEATURES) if "team_offense" in extra else []
     return out + staff.names([g for g in extra if g in staff.GROUPS])
 
 
@@ -93,13 +95,15 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
     """season, mlbam_id and `extra_names(extra)`, or None."""
     if not extra_names(extra):
         return None
-    from bucco.models.ml import framing, recent_form, staff
+    from bucco.models.ml import framing, recent_form, staff, team_offense
 
     frames = []
     if "framing" in extra:
         frames.append(framing.features())
     if "recent_form" in extra:
         frames.append(recent_form.features())
+    if "team_offense" in extra:
+        frames.append(team_offense.features())
     groups = [g for g in extra if g in staff.GROUPS]
     if groups:
         frames.append(staff.features(groups))
