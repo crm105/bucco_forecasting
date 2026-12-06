@@ -288,3 +288,26 @@ skill could remove is 0.3% of that group's squared error, about 0.03% overall.
 Every set makes the held-out error worse, as with minor-league stuff for pitchers
 (stuff_models.md): the model's translated minor-league lines (strikeout, walk, home-run rates,
 ISO, BABIP, offense per 600) already carry what the pitch-level readings say. Phase 2 not built.
+
+### Quality of pitches faced: ties (2026-12-06)
+
+The quality of pitches a hitter faces varies and persists (season mean of the pitch_value_v2
+stuff grade: spread 0.0009 runs per pitch across hitters with 1,000+ pitches, three times its
+sampling noise; 0.73 from one season to the next), but before fitting it correlated only +0.015
+(stuff) and +0.028 (stuff and location) with the offense model's error the next season.
+scripts/eval_hitter_stuff.py, against production (×1, trained on everyone who played):
+* **adjusted:** every skill's event value minus a linear expectation from the pitch's stuff grade
+  (no location: where pitchers throw partly answers the hitter's own skill), slope per skill
+  pooled over seasons (whiffs +2.4 per unit of stuff, exit velocity −52);
+* **faced:** production plus hl_stuff_faced, the half-life average of the stuff faced (derived
+  half-life about 290 pitches).
+
+| | 2012–26 | 2016–26 | 2022–26 | Old 100+ PA cut |
+|---|---|---|---|---|
+| Production | 18.155 | 18.265 | 17.888 | 16.191 |
+| Adjusted | 18.167 (+0.07%) | 18.282 (+0.09%) | 17.901 (+0.07%) | 16.206 |
+| Faced | 18.163 (+0.04%) | 18.276 (+0.06%) | 17.908 (+0.11%) | 16.201 |
+
+Every season within ±0.16 (refit noise). The target is the hitter's unadjusted offense, and a
+hitter keeps facing much the same pitching (division, lineup spot, how he is pitched), so the
+unadjusted history already predicts it. Not adopted.
