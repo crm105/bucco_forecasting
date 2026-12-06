@@ -351,8 +351,51 @@ proxy, not a mechanism, and is dropped. Ideas raised, in the order proposed:
    - does the team pitching error shrink when scored with projected rather than actual innings?
      The published forecast uses projected innings: if the compression mostly disappears there,
      it is an evaluation artifact with nothing to fix in the model.
-3. **Framing attribution** (next section, when written): framing inside pitcher strikeouts and
-   walks, measured per pitch rather than per team.
+3. **Framing attribution**: framing inside pitcher strikeouts and walks, measured per pitch
+   rather than per team. Ceiling check run, no room (next section).
+
+### Framing per pitch: no room in pitcher rates (2026-12-06)
+
+scripts/ceiling_pitch_framing.py. Accounting is already settled (the wins forecast credits
+framing once, through catcher fielding; actual WAR counts it twice). The open question was skill
+estimation: a pitcher's past strikeouts and walks include the framing he received, so if his
+catchers change his projection should move, more for a pitcher with many close calls. The
+team-level inputs (fr_team9, fr_past9, fr_delta9; tied 2026-12-03) ignore who caught him and how
+many borderline takes he gets.
+
+Per pitch (Statcast 2015–26, taken pitches with a 10–90% called-strike chance for their location,
+count and batter side): framing = (strike − chance) × the count's strike-over-ball run value.
+Per pitcher-season: all framing received (recv9), the part attributed to his catchers' season
+skill (cat9), and his borderline takes per 9 (expo9). Inputs for season t from t−1 to t−3
+(3:2:1 by innings), plus his upcoming catchers' skill (Opening Day roster) times his exposure,
+and the change. Target: the frontier rate model's walk-forward residual, 2017–26 without 2020,
+7,310 pitcher-seasons; least squares fitted on the other seasons, scored on the held-out one.
+
+| Inputs | Everyone | With pitch history | 50+ IP |
+|---|---|---|---|
+| Frontier residual RMSE (runs per 9) | 1.021 | 0.963 | 0.749 |
+| Team-level (the 2026-12-03 inputs) | −0.01% | −0.02% | +0.01% |
+| Pitch-level past (received, catchers' part) | −0.03% | −0.04% | −0.10% |
+| Pitch-level change (upcoming × exposure, past, change) | −0.01% | −0.01% | −0.02% |
+| Pitch-level all | −0.03% | −0.06% | −0.05% |
+| Oracle: this season's actual catcher framing | −0.29% | −0.24% | −0.26% |
+
+* **The ceiling itself is tiny.** Knowing exactly what framing a pitcher's catchers will give
+  him that season cuts the error 0.3%. The catchers' part has sd 0.034 runs per 9 across
+  pitcher-seasons (50+ IP), against a residual of about 1 run per 9: under 1 run per 180 innings.
+  Summed over a staff it reaches about 5 runs (the 0.5-win team spread), which is why it shows
+  at team level and not per pitcher, and at team level the forecast already credits it once.
+* **Received framing is mostly not the catcher:** all framing received has sd 0.149 and
+  correlates 0.47 with the catchers' part; the rest (umpires, the pitcher's own command and
+  deception) persists as much (year to year 0.34) and the model already sees it in his
+  strikeouts and walks.
+* **2026 shows less framing to find**, consistent with ABS challenges: borderline takes fell
+  24% (85,950 → 65,341, same pitch count) and the catcher spread per borderline take fell from
+  about 4.2 to 2.6 (thousandths of a run, catchers with 1,000+). Framing history will be worth
+  less from 2027 on.
+
+Not built: per-pitch framing cannot improve pitcher rates by more than about 0.3% even with
+perfect knowledge, and practical inputs reach 0.1% at best.
 
 ### Parks: a small part (2026-12-04)
 
