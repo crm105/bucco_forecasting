@@ -210,4 +210,4 @@ skills, minor-league pitches).
   events for 2021 (+0.014 there), and longer memory (×3) carries them into 2022 (+0.362). 2024
   (×3 +0.172) cannot be 2020, so this is at most part of the story. Test, decided before
   fitting: ×1 and ×2, each with 2020's events kept and dropped (dropped: they neither count nor
-  age the estimate), scored by season, with 2021–22 read against the seed spread.
+  age the estimate), scored by season, with 2021–22 read against the resampled-refit spread.
