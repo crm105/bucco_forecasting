@@ -292,6 +292,46 @@ Actual team pitching WAR, 2012–26 (frontier projections, projected innings):
   - compare pitchers who kept their innings with those who lost them;
   - then fit a pitcher model with a team-batting-quality input (model-level, frozen first stage like `staff_ip`).
 
+### Team batting split: mostly offense, not defense (2026-12-06)
+
+scripts/check_team_batting_defense.py. Pitcher runs are FIP-based (strikeouts, walks and hit
+batters, home runs), so fielding on balls in play cannot move them mechanically, while framing
+can. 270 team-seasons, 2017–26 without 2020; target: team pitching error with actual innings
+(actual minus projected pitching WAR, sd 4.54 wins); projected batting with actual PA split into
+offense, non-framing fielding and framing (each batter's prior Statcast fielding per PA, 3:2:1
+with 1,000 PA of zero, as the projection builds it) and the rest (positional adjustment,
+baserunning, replacement).
+
+| Projected batting part | sd (wins) | Correlation with the error | Joint regression, per win | Error sd it accounts for |
+|---|---|---|---|---|
+| Total | 4.46 | +0.35 | | |
+| Offense | 3.99 | +0.33 | **+0.34 (t 5.0)** | 1.35 |
+| Non-framing fielding | 1.12 | +0.12 | +0.21 (t 0.9) | 0.24 |
+| Framing | 0.51 | +0.21 | +1.27 (t 2.4) | 0.65 |
+| Rest | 0.86 | −0.01 | +0.12 (t 0.4) | 0.10 |
+
+* **Offense carries most of it**, and offense cannot reach FIP: it is organization quality or
+  usage, not defense.
+* **Non-framing fielding, the negative control, is not significant**, as it should be if the
+  effect were mechanical (its one hint: home runs, +0.38, t 2.3, possibly outfielders robbing
+  them).
+* **Framing is real but small**, about 1 win of pitcher FIP per win of projected framing: the
+  double count already known (actual WAR credits framing to the catcher and again inside pitcher
+  FIP; see the framing check, closed 2026-12-03, scripts/check_framing_total_team.py). It shows in strikeouts (+0.48, t 2.4),
+  not walks (t 0.7).
+* **With actual same-season framing held fixed**, projected batting keeps most of its link
+  (+0.36 to +0.31 per win, t 5.2), and offense its whole (+0.33).
+
+By FIP part, projected pitching held fixed, offense's coefficient is about +0.06 on each of
+strikeouts, walks and home runs (t 1.0–1.8): spread across all three, as an organization or
+usage effect would be, not concentrated where a mechanism would put it.
+
+Next: separate organization quality from usage. Usage is selection on the outcome within the
+season (a deep or contending team pulls a struggling pitcher, so its innings go to pitchers who
+are pitching well), the same survivor effect found in the rate models' training cut
+(calibration.md); check it by comparing pitchers who kept their projected innings with those who
+lost them, by team quality.
+
 ### Parks: a small part (2026-12-04)
 
 Projections and the actual team WAR they are scored against are both park-neutral (`war_approx_neutral`), so parks enter the team error only if a park factor is mis-estimated. Because a team plays in the same park every year, such a miss would persist like the organization effect.
