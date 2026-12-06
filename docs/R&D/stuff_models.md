@@ -177,7 +177,7 @@ Triple-A has a few more tracked seasons. The data stays in the cache.
 
 ## Future work: what the stuff model predicts, and sequencing
 
-Parked for a later date (2026-12-04); nothing here has been tried.
+Parked for a later date (2026-12-04). Pitch parts were tried 2026-12-06 (below); sequencing has not been.
 
 ### Predict the parts of a pitch's value, not run value directly
 
@@ -188,6 +188,65 @@ The model maps each pitch straight to its run value, which is noisy: most of a p
 * the parts are also candidate inputs in their own right: a pitcher's whiff and chase grades may predict his strikeout and walk rates better than one blended value (the side finding in staff_effect.md, that high-strikeout pitchers beat their projections, points the same way).
 
 Each part should stabilize in fewer pitches than run value, which matters most for short samples (relievers, recent form, MiLB grades). Judge it like version 2: the grades' year-to-year stability, then the pitcher models' holdout error with the new grades.
+
+**Tried 2026-12-06: a slightly steadier metric, no gain for the pitcher models.**
+
+Built as `bucco.models.ml.pitch_parts` (graded with `scripts/build_pitch_parts.py`, about 6 minutes a season, 2015–25 without 2020; grades in data/grades/pitch_parts). It uses version 2's inputs and fitting: models fitted on seasons s−2 to s, out of fold by pitcher, 400,000 pitches per fold model, 4 league-location draws. Five parts:
+- swing;
+- whiff given a swing (foul tips count);
+- called strike given a take;
+- foul given contact;
+- contact quality given a ball in play (its exit speed and launch angle bin's runs saved).
+
+They are recombined with each count's mean runs saved for ball, called strike, whiff, foul and ball in play that season, and made count-neutral. Per pitcher-season: recombined pitching and stuff values per 100 pitches, plus the parts at league locations (swings, whiffs and called strikes per pitch, contact quality).
+
+`scripts/eval_pitch_parts.py`, against version 2's per-pitch grades:
+
+| Grade | Odd vs even games (same season) | Next season (300+ pitches both, 3,465 pairs) |
+|---|---|---|
+| v2 stuff | 0.955 | 0.748 |
+| Parts stuff | 0.896 | 0.759 |
+| v2 pitching | 0.827 | 0.644 |
+| Parts pitching | 0.771 | 0.641 |
+| Whiffs per pitch | 0.950 | **0.806** |
+| Called strikes per pitch | 0.773 | 0.708 |
+| Swings per pitch | 0.772 | 0.676 |
+| Contact quality | 0.932 | 0.707 |
+
+The within-season split flatters both: the physics and arsenal inputs are nearly the same in both halves.
+
+Last season's grades (shrunk by 300 pitches) as predictors, each target season held out (2016–26, 3,469 pitcher-seasons with 30+ IP and 100+ BF the season before):
+
+| | Frontier rate error | Strikeouts, beside last rate | Walks, beside last rate | Strikeouts, beside frontier-style inputs | Walks, beside frontier-style inputs |
+|---|---|---|---|---|---|
+| v2 | −0.16% | −3.3% | −3.2% | −1.30% | −0.93% |
+| Parts, all | −0.13% | −4.9% | −2.9% | −1.49% | −0.61% |
+| v2 + parts | −0.10% | −5.3% | −3.4% | −1.63% | −0.87% |
+
+"Frontier-style inputs" are shrunk multi-season strikeout and walk rates and Statcast whiff, chase, zone-contact, K% and BB%, without 2021. Its last-season inputs come from shortened 2020, and they break a linear fit when it is held out. Against a weak baseline, parts predict strikeouts better than version 2; against what the frontier already has, the two are the same.
+
+**As rate-model inputs** (`scripts/eval_pitch_parts_inputs.py`; rate model only, production settings): last graded season's grades and the three-season average (both shrunk by 300 pitches), with pitches graded.
+
+| Rate RMSE, 30+ IP | Production | + parts | Parts in place of raw Statcast (387 → 244 inputs) |
+|---|---|---|---|
+| 2012–26 | 0.7652 | 0.7665 (+0.17%) | 0.7655 (+0.05%) |
+| 2016–26 | 0.7910 | 0.7928 (+0.23%) | 0.7915 (+0.06%) |
+| Everyone, 2016–26 | 1.0158 | +0.01% | −0.06% |
+| Seasons better, 2017–26 | | 5 of 9 | 5 of 9 |
+| Relievers | 0.8769 | +0.31% | −0.24% |
+| Starters | 0.7434 | +0.18% | +0.28% |
+| 0–100 prior MLB IP | 0.8847 | +0.15% | +0.03% |
+| Age 25 and under | 0.8360 | −0.71% | −0.92% |
+
+2012–16 are unchanged: no earlier seasons have grades to learn from. Single seasons move up to about ±2% either way, which is how sensitive the fit is to any change in inputs.
+
+Not adopted:
+- **Added, the parts grades lose.**
+- **In place of raw Statcast, a tie** with 143 fewer inputs. But the parts pipeline (per-pitch grading every season) costs more to run than the dbt-built Statcast inputs it would replace, so it is not a simplification overall.
+- **Thin-history pitchers** (0–100 prior MLB IP), where steadier grades should pay, gain nothing.
+- **Pitchers 25 and under:** the one consistent hint, −0.7% and −0.9%, within the season-to-season swings.
+
+The frontier gets the same skill from strikeout and walk history and Statcast rates (the same wall as versions 1 and 2). Of the stuff routes, only sequencing (below) is untried.
 
 ### Sequencing
 
