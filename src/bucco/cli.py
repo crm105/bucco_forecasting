@@ -28,7 +28,7 @@
     bucco leaderboard [--pirates] [--first-season 2001] [--include-shortened]
     bucco team-war [--models marcel_staff_optimized steamer_optimized] [--first-season 2012]
     bucco evaluate [--models marcel_staff_optimized steamer_optimized] [--first-season 2012]
-    bucco fit-ml [--targets pitchers hitters] [--roster mlb_org] [--no-save]
+    bucco fit-ml [--targets pitchers hitters] [--no-save] [--upcoming]
 """
 
 from __future__ import annotations
@@ -237,6 +237,18 @@ def _fit_ml(args: argparse.Namespace) -> None:
     from bucco.models.ml import hitters, injuries, pitchers
     from bucco.models.ml import report as mlr
 
+    if args.upcoming:
+        if args.marcel or args.no_save:
+            raise ValueError("--upcoming refreshes the saved production predictions; "
+                             "it takes neither --marcel nor --no-save")
+        for family, module in (("pitchers", pitchers), ("hitters", hitters),
+                               ("injuries", injuries)):    # injuries read the other two
+            if family in args.targets:
+                preds = module.refresh_upcoming()
+                kind = "injured-list" if family == "injuries" else family[:-1]
+                print(f"Refreshed {len(preds)} {kind} predictions for "
+                      f"{int(preds['season'].max())} with the saved models")
+        return
     fmt = {"float_format": lambda x: f"{x:.3f}"}
     shap_dir = REPORTS_DIR / "ml"
     # the production (frontier) fits and weights, read before a fit saves over them
@@ -533,6 +545,9 @@ def main(argv: list[str] | None = None) -> None:
                      help="score only; keep the saved predictions")
     fml.add_argument("--marcel", action="store_true",
                      help="add Marcel's projection as an input (for comparison only)")
+    fml.add_argument("--upcoming", action="store_true",
+                     help="no refit: redo only the upcoming season's predictions with the "
+                          "saved models, after new rosters or inputs (minutes)")
     fml.set_defaults(func=_fit_ml)
 
     args = parser.parse_args(argv)

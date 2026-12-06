@@ -206,7 +206,14 @@ upcoming season:
 | `hitters` | offense runs per 600 PA with Statcast inputs, plate appearances (about an hour) | `data/cache/derived/ml_hitters.parquet` | `marcel_ml_hitter_pa` |
 
 Rerun after new data or projections, before `backtest` or `forecast`. `--no-save` scores a change
-without replacing the saved predictions. `--roster mlb_org` fits the pitcher innings model on
+without replacing the saved predictions.
+
+After new rosters (`extract mlb-rosters`, then `build`), refit nothing: `bucco fit-ml --upcoming
+--targets pitchers hitters injuries` redoes only the upcoming season's predictions with the
+production fit's saved upcoming-season models (`data/cache/derived/ml_upcoming/` and the
+playing-time `.joblib` files) and replaces only that season's rows. It takes a minute or two; if
+a model was not saved (a fit from before 2026-12-06), it is fitted for the upcoming season alone
+first (about ten minutes), which gives the full fit's model, since fits are deterministic. `--roster mlb_org` fits the pitcher innings model on
 organizations' minor-league depth too (an experiment, saved separately). See
 [R&D/ml_playing_time.md](R&D/ml_playing_time.md).
 

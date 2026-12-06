@@ -27,7 +27,14 @@ import numpy as np
 import pandas as pd
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
-from bucco.models.ml.core import SHORTENED, log_loss, walk_forward, walk_forward_proba
+from bucco.models.ml.core import (
+    SHORTENED,
+    load_upcoming,
+    log_loss,
+    save_upcoming,
+    walk_forward,
+    walk_forward_proba,
+)
 
 log = logging.getLogger(__name__)
 
@@ -208,7 +215,10 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, method: str = "bins",
         if method == "hurdle":
             pred = hurdle_proba(train, rows, feats, targets)
         else:
-            pred = walk_forward_proba(train, rows, feats, targets, N_BINS)
+            models: dict = {}
+            pred = walk_forward_proba(train, rows, feats, targets, N_BINS, models=models)
+            if out == PREDICTIONS_OWN and not marcel:
+                save_upcoming(f"{kind}_injuries", upcoming, models[upcoming])
         scores[kind], calib[kind] = score(pred, rows), calibration(pred, rows)
         preds.append(pred.assign(kind=kind))
     preds = pd.concat(preds, ignore_index=True)
@@ -217,6 +227,35 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, method: str = "bins",
         out.parent.mkdir(parents=True, exist_ok=True)
         preds.to_parquet(out)
     preds.attrs["scores"], preds.attrs["calibration"] = scores, calib
+    return preds
+
+
+def refresh_upcoming(path=DUCKDB_PATH, out=PREDICTIONS_OWN) -> pd.DataFrame:
+    """Redo the upcoming season's probabilities on the current rosters with the production
+    fit's saved models (`save_upcoming`; fitted for the upcoming season alone if none is saved,
+    the same model as the full fit's). Reads the saved hitter and pitcher predictions, so run
+    after their refresh. Replaces only the upcoming season's rows of `out`; returns them."""
+    preds = []
+    for kind, (rows, feats) in frames(path).items():
+        upcoming = int(rows["season"].max())
+        model = load_upcoming(f"{kind}_injuries", upcoming)
+        if model is None:
+            log.info("No saved %d %s injury model: fitting that season alone", upcoming, kind)
+            train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
+            models: dict = {}
+            walk_forward_proba(train, rows, feats, [upcoming], N_BINS, models=models)
+            model = models[upcoming]
+            save_upcoming(f"{kind}_injuries", upcoming, model)
+        now = rows[rows["season"] == upcoming]
+        probs = pd.DataFrame(model.predict(now), columns=PROBS, index=now.index)
+        preds.append(pd.concat([now[["season", "mlbam_id"]], probs], axis=1).assign(kind=kind))
+    preds = pd.concat(preds, ignore_index=True)
+    preds["il_exp_days"] = expected_days(preds[PROBS].to_numpy())
+    if out is not None:
+        keep = pd.read_parquet(out)
+        seasons = preds["season"].unique()
+        pd.concat([keep[~keep["season"].isin(seasons)], preds],
+                  ignore_index=True).to_parquet(out)
     return preds
 
 

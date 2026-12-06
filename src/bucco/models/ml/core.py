@@ -33,6 +33,34 @@ JOBS = int(os.environ.get("BUCCO_ML_JOBS", min(len(GRID), os.cpu_count() or 1)))
 OPENING_DAY = ["on_40", "od_il_60", "od_il_short", "prev_il_60", "prev_il_short", "prev_on_40"]
 
 
+def upcoming_path(name: str):
+    """Where the upcoming season's fitted model `name` (e.g. "pitcher_rate") is saved."""
+    from bucco.config import CACHE_DIR
+
+    return CACHE_DIR / "derived" / "ml_upcoming" / f"{name}.joblib"
+
+
+def save_upcoming(name: str, season: int, model) -> None:
+    """Save the upcoming season's fitted model, so its predictions can be redone on new rosters
+    without refitting (`load_upcoming`)."""
+    import joblib
+
+    out = upcoming_path(name)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump({"season": int(season), "model": model}, out)
+
+
+def load_upcoming(name: str, season: int):
+    """The saved model `name` for `season`, or None if there is none for that season."""
+    import joblib
+
+    p = upcoming_path(name)
+    if not p.exists():
+        return None
+    saved = joblib.load(p)
+    return saved["model"] if saved["season"] == season else None
+
+
 def opening_day(rows: pd.DataFrame, status: pd.DataFrame) -> pd.DataFrame:
     """Opening Day flags this season and last (status: season, mlbam_id, il_group, one row per
     40-man player): on the 40-man, on the 60-day or a short injured list. Last season's are
@@ -59,6 +87,20 @@ class Fitted:
 
     def predict(self, x: pd.DataFrame) -> np.ndarray:
         return self.model.predict(x[self.cols])
+
+
+class FittedProba(Fitted):
+    """A fitted classifier whose predict gives an (n, n_classes) array of probabilities, 0 for
+    a class never seen in training."""
+
+    def __init__(self, model, cols, n_classes: int):
+        super().__init__(model, cols)
+        self.n_classes = n_classes
+
+    def predict(self, x: pd.DataFrame) -> np.ndarray:
+        out = np.zeros((len(x), self.n_classes))
+        out[:, self.model.classes_] = self.model.predict_proba(x[self.cols])
+        return out
 
 
 def fit(train: pd.DataFrame, feats: list[str], params: dict, target: int,
@@ -144,14 +186,7 @@ def fit_classifier(train: pd.DataFrame, feats: list[str], params: dict, target: 
     model = HistGradientBoostingClassifier(learning_rate=LEARNING_RATE, l2_regularization=L2,
                                            random_state=0, **params)
     model.fit(train[cols], train["y"].astype(int), sample_weight=weight)
-
-    class Proba(Fitted):
-        def predict(self, x: pd.DataFrame) -> np.ndarray:
-            out = np.zeros((len(x), n_classes))
-            out[:, self.model.classes_] = self.model.predict_proba(x[self.cols])
-            return out
-
-    return Proba(model, cols)
+    return FittedProba(model, cols, n_classes)
 
 
 def log_loss(proba: np.ndarray, y) -> float:
@@ -165,10 +200,11 @@ CLASS_GRID = [{"max_leaf_nodes": a, "min_samples_leaf": b, "max_iter": 150}
 
 
 def walk_forward_proba(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: list[str],
-                       targets, n_classes: int, grid: list[dict] | None = None) -> pd.DataFrame:
+                       targets, n_classes: int, grid: list[dict] | None = None,
+                       models: dict | None = None) -> pd.DataFrame:
     """`walk_forward` for a class target: settings chosen on log loss over the two seasons
     before each target season (default grid CLASS_GRID). Returns season, mlbam_id, p0 ..
-    p{n_classes - 1}."""
+    p{n_classes - 1}. `models`, if given, is filled: target season -> its fitted model."""
     grid = grid or CLASS_GRID
     usable = train_rows[~train_rows["season"].isin(SHORTENED)]
     names = [f"p{k}" for k in range(n_classes)]
@@ -182,6 +218,8 @@ def walk_forward_proba(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, fea
                            n_classes)
         best = grid[int(np.argmin(scores))]
         model = fit_classifier(usable[usable["season"] < t], feats, best, t, n_classes)
+        if models is not None:
+            models[t] = model
         rows = predict_rows[predict_rows["season"] == t]
         probs = pd.DataFrame(model.predict(rows), columns=names, index=rows.index)
         out.append(pd.concat([rows[["season", "mlbam_id"]], probs], axis=1))

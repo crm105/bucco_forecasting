@@ -51,7 +51,15 @@ import pandas as pd
 from bucco.config import CACHE_DIR, DUCKDB_PATH
 from bucco.models.ml import features as fx
 from bucco.models.ml import hitter_skills
-from bucco.models.ml.core import OPENING_DAY, SHORTENED, opening_day, score, walk_forward
+from bucco.models.ml.core import (
+    OPENING_DAY,
+    SHORTENED,
+    load_upcoming,
+    opening_day,
+    save_upcoming,
+    score,
+    walk_forward,
+)
 
 log = logging.getLogger(__name__)
 
@@ -253,7 +261,50 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
             from bucco.models.ml import signings
             signings.save_model("batter", upcoming, models["PA"][upcoming],
                                 slopes.get(upcoming, 0.0))
+            if upcoming in models["offense"]:
+                save_upcoming("batter_offense", upcoming, models["offense"][upcoming])
     preds.attrs.update(scores=scores, rows=rows, rate=rate, models=models)
+    return preds
+
+
+def refresh_upcoming(path=DUCKDB_PATH, out=PREDICTIONS_OWN) -> pd.DataFrame:
+    """Redo the upcoming season's predictions on the current rosters and inputs with the
+    production fit's saved models: offense (`save_upcoming`; fitted for the upcoming season
+    alone if none is saved, the same model as the full fit's) and PA with its new-to-the-majors
+    correction (signings). Replaces only the upcoming season's rows of `out` and its
+    offense_all file; returns them."""
+    from bucco.models.ml import signings
+
+    rate, rows = frames(path)
+    upcoming = int(rate["season"].max())
+    model = load_upcoming("batter_offense", upcoming)
+    if model is None:
+        log.info("No saved %d hitter offense model: fitting that season alone", upcoming)
+        train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] > 0)
+                     & rate["y"].notna()]
+        models: dict = {}
+        walk_forward(train, rate, features("offense"), [upcoming], centered=True,
+                     models=models, early_stopping=False)
+        model = models[upcoming]
+        save_upcoming("batter_offense", upcoming, model)
+    saved = signings.load_model("batter")
+    if saved["season"] != upcoming:
+        raise RuntimeError(f"the saved PA model is for {saved['season']}, not {upcoming}; "
+                           "run `bucco fit-ml --targets hitters`")
+    now = rate[rate["season"] == upcoming]
+    off = now[["season", "mlbam_id"]].assign(pred=model.predict(now))
+    rows = pa_rows(rows[rows["season"] == upcoming], off, path)
+    pa = saved["model"].predict(rows).clip(min=0.0)
+    pa = np.clip(pa + saved["new_bat_slope"] * _new_bat(rows), 0.0, None)
+    preds = off.rename(columns={"pred": "ml_off600"}).merge(
+        rows[["season", "mlbam_id"]].assign(ml_pa=pa), on=["season", "mlbam_id"], how="outer")
+    if out is not None:
+        keep = pd.read_parquet(out)
+        pd.concat([keep[keep["season"] != upcoming], preds], ignore_index=True).to_parquet(out)
+        all_path = out.with_name(out.stem + "_offense_all.parquet")
+        keep = pd.read_parquet(all_path)
+        pd.concat([keep[keep["season"] != upcoming], off.rename(columns={"pred": "ml_off600"})],
+                  ignore_index=True).to_parquet(all_path)
     return preds
 
 
