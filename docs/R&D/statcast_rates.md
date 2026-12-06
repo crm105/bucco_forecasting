@@ -211,3 +211,29 @@ skills, minor-league pitches).
   (×3 +0.172) cannot be 2020, so this is at most part of the story. Test, decided before
   fitting: ×1 and ×2, each with 2020's events kept and dropped (dropped: they neither count nor
   age the estimate), scored by season, with 2021–22 read against the resampled-refit spread.
+
+  **Checked 2026-12-06 (scripts/eval_hitter_2020.py): 2020 stays at full weight; the retest is
+  ×1 against ×2 only.** Instead of dropping 2020, each 2020 event can count as a fraction d of a
+  normal one (in the estimate and in aging older events), d derived from the data, not tuned on
+  offense: for players with seasons on both sides, how far their 2020 reading sits from the
+  average of 2019 and 2021, against the same for normal seasons between two others (2016–18,
+  2022–25), after the noise their event counts explain and the usual two-year talent drift.
+
+  2020's events were somewhat less informative: d 0.75–0.80 for chase, zone contact, strikeouts,
+  walks and exit velocity, about 1 for run value per pitch, pull-air and the 105+ mph tail;
+  0.88 pooled (bootstrap 10–90% ranges about ±0.15 per skill). Then next-season skill error
+  (as in the ×3 check), against 2020 at full weight:
+
+  | Target | Half-life | Derived d | Pooled 0.88 | Dropped |
+  |---|---|---|---|---|
+  | 2021 | ×1 | −1.09% (15 of 21 skills better) | −0.91% | +12.1% |
+  | 2021 | ×2 | −0.13% | −0.10% | +11.4% |
+  | 2022 | ×1 | +0.04% | +0.03% | +2.1% |
+  | 2022 | ×2 | +0.07% | +0.05% | +2.9% |
+  | 2023 | ×1, ×2 | 0.00% | 0.00% | +0.2% to +0.4% |
+
+  Dropping 2020 is much worse: a 60-game season is still evidence, often a hitter's latest.
+  Discounting helps 2021's skills by about 1% at ×1 and nothing after; the ×3 check moved
+  skills 5–15% for 0.15% of offense, so 1% in one season has no room. And 2022's skills do not
+  move at all, so 2020 does not explain ×3's 2022 offense loss (+0.36), which leaves the
+  refit-spread explanation.
