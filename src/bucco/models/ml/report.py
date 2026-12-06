@@ -165,11 +165,14 @@ def production_predictions(family: str) -> pd.DataFrame:
 def compare_to_production(family: str, preds: pd.DataFrame, weights: pd.DataFrame,
                           others: dict[str, pd.DataFrame] | None = None,
                           prod: pd.DataFrame | None = None
-                          ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(playing-time table, rate table) of a fit's predictions (`fit_and_save`'s, with its
-    .attrs rows and rate) against the production predictions (`prod`, read before the fit
-    saved over them; production_predictions by default), on the rows both predict, plus any
-    `others` (name -> predictions with the same columns)."""
+                          ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """(playing-time table, rate table over everyone who played, rate table over the old
+    training cut, min_vol+) of a fit's predictions (`fit_and_save`'s, with its .attrs rows and
+    rate) against the production predictions (`prod`, read before the fit saved over them;
+    production_predictions by default), on the rows both predict, plus any `others` (name ->
+    predictions with the same columns). Everyone who played is the fair score: the cut keeps
+    players by their outcome (fringe players who did well), so it favors a model trained on
+    the same cut."""
     _, pt_col, _, rate_col, min_vol, _ = FAMILIES[family]
     prod = prod if prod is not None else production_predictions(family)
     sets = {"this fit": preds, "production": prod, **(others or {})}
@@ -177,8 +180,10 @@ def compare_to_production(family: str, preds: pd.DataFrame, weights: pd.DataFram
             for k, v in sets.items()}
     rate = {k: v[["season", "mlbam_id", rate_col]].dropna().rename(columns={rate_col: "pred"})
             for k, v in sets.items()}
+    played = preds.attrs["rate"]
+    played = played[played["vol"] > 0]
     return (playing_time_table(time, preds.attrs["rows"], weights),
-            rate_table(rate, preds.attrs["rate"], min_vol))
+            rate_table(rate, played, 0.0), rate_table(rate, played, min_vol))
 
 
 def fit_shap_plots(family: str, preds: pd.DataFrame, out_dir: Path) -> dict[str, pd.Series]:

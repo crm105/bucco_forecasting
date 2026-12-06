@@ -145,3 +145,55 @@ already are, features.SC_ONLY), last season's averages against the rate error, 2
 hitters): no t above 1.5, and out of sample (leave a season out) the rate RMSE gets 1.4% worse.
 
 None is worth a refit.
+
+## Rate models trained on everyone who played: adopted (2026-12-05)
+
+The hitter offense and pitcher rate models were fitted, and scored, only on players with 100+
+PA or 30+ innings in the season being predicted. That cut is on the outcome: players who start
+badly lose their jobs and fall under it, so the models learned what fringe players do *given
+that they kept their jobs*. Grouped by projected PA before the season (2012–26, everyone who
+batted, weighted by PA), hitters projected for 50–100 PA hit 4.0 runs per 600 worse than
+projected, and 100–200 PA 2.4 worse; pitchers projected under 20 innings were 0.14 runs per 9
+worse.
+
+Variant (scripts/eval_train_all_pa.py): the same inputs and grid, trained on everyone with MLB
+playing time that season, weighted by it as before (the PA or innings weight is the inverse
+of a rate's noise variance, so a 5 PA season counts 1/120 of a regular's). Training on everyone
+crosses 10,000 rows, where HistGradientBoosting turns on early stopping by itself; the rate fits
+now run without it (core.fit `early_stopping`), which the cut fits never reached anyway.
+
+Change in RMSE (centered by season, weighted by actual playing time), groups by playing time
+known before the season:
+
+| Group | Hitters | Pitchers |
+|---|---|---|
+| Projected 350+ PA / 110+ IP | −0.10% | −0.94% |
+| Projected 200+ PA / 50+ IP | −0.10% | −0.36% |
+| Projected under 200 PA / 50 IP | −0.79% | +0.23% |
+| Last season 350+ PA / 110+ IP | +0.08% | −1.39% |
+| Last season under 200 PA / 50 IP | −0.76% | −0.51% |
+| Everyone who played | −0.30% | −0.41% |
+| *Actual 100+ PA / 30+ IP (the old score)* | *+0.46%* | *+1.05%* |
+
+Hitters' mean error by projected PA closes to about 0 in every group (50–100: −4.0 to −0.8;
+100–200: −2.4 to −0.1; 500+: +1.2 to +0.1); pitchers' too. The old score is the one that gets
+worse, entirely from players projected as fringe who reached the cut anyway (hitters projected
+under 200 PA with 100+ actual: +1.29%): many got there by playing well, which a projection made
+before the season cannot know. The cut score keeps players by their outcome and so favors a
+model fitted on the same cut; `bucco fit-ml` now reports everyone who played first and the cut
+second.
+
+The production refit reused the experiment's walk-forward predictions for seasons whose tuning
+fits stayed at or under 10,000 rows (hitters before 2024, pitchers before 2023), where early
+stopping was off in effect; the experiment's tuning ran in worker processes that did not see
+its patch, so the later seasons were refitted with early stopping off throughout. The clean
+refit, everyone who played (2012–26): offense 18.212 → 18.155 runs per 600 PA (2022–26: 17.951 →
+17.888); pitcher rate 0.986 → 0.979 runs per 9 (2022–26: 1.017 → 1.011). The old cut: offense
+16.115 → 16.191, pitcher rate 0.760 → 0.765. The PA model, fed the new offense predictions,
+146.00 → 145.74.
+
+Team backtest (ml_il_sim_depth, 420 team-seasons): RMSE 9.37 → 9.35, MAE 7.45, bias 0, 80%
+coverage 0.79. The 2027 Pirates: 82.4 → 83.2 wins, 10th → 9th.
+
+Open: the PA and innings models fit more than 10,000 roster rows, so they already use early
+stopping; whether turning it off helps them is a separate question.

@@ -10,7 +10,8 @@ def walk(monkeypatch):
     so parts and roles can be told apart."""
     calls = []
 
-    def fake(train, predict, feats, targets, centered, models, arch):
+    def fake(train, predict, feats, targets, centered, models, arch, early_stopping="auto"):
+        assert early_stopping is False          # rate fits train on everyone, without it
         calls.append(len(train))
         return predict[["season", "mlbam_id"]].assign(pred=train["y"].mean())
 

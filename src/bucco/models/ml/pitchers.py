@@ -5,7 +5,10 @@ feature tables (bucco.models.ml.features: marts.ml_pitcher_features and Statcast
 
 * rate: next season's park-neutral FIP-based runs above average per 9 innings, for every pitcher
   with an MLB or minor-league line in the four seasons before or on an Opening Day 40-man
-  roster; fitted on pitchers who threw MIN_RATE_IP+ innings (weighted by innings), from 2004.
+  roster; fitted on every pitcher with MLB innings that season (weighted by innings), from
+  2004, without HistGradientBoosting's early stopping. Until 2026-12-05 it was fitted on
+  MIN_RATE_IP+ innings only, a cut on the outcome (pitchers who start badly lose their jobs;
+  docs/R&D/calibration.md). MIN_RATE_IP remains a score window.
 * innings: next season's MLB innings for every pitcher on an Opening Day 40-man roster (0 if
   none), from 2009; plain RMSE. Its inputs add the rate model's out-of-sample prediction for
   that season (ml_runs9), Opening Day status this season and last, and roster context
@@ -48,7 +51,7 @@ PREDICTIONS = {"mlb": CACHE_DIR / "derived" / "ml_pitchers.parquet",
 PREDICTIONS_OWN = CACHE_DIR / "derived" / "ml_pitchers_own.parquet"
 FIRST_PREDICTED = 2012          # first season with learned values
 FIRST_TRAIN = {"innings": 2009, "rate": 2004}
-MIN_RATE_IP = 30.0
+MIN_RATE_IP = 30.0              # the old training cut, still reported as a score window
 SP_SHARE = 0.5                  # average start share that makes a starter in roster context
 CONTEXT = ["ctx_q", "ctx_rank_team", "ctx_sp", "ctx_rot_rank", "ctx_n_sp", "ctx_rp_rank",
            "ctx_n_rp", "ctx_role_share", "ctx_team_role", "ctx_gap5", "ctx_rot_role"]
@@ -187,19 +190,22 @@ def innings_rows(rows: pd.DataFrame, runs9: pd.DataFrame) -> pd.DataFrame:
 
 
 def _walk(train: pd.DataFrame, predict: pd.DataFrame, feats: list[str], targets,
-          centered: bool, models: dict, arch: dict[int, pd.DataFrame] | None) -> pd.DataFrame:
+          centered: bool, models: dict, arch: dict[int, pd.DataFrame] | None,
+          early_stopping: bool | str = "auto") -> pd.DataFrame:
     """walk_forward; with archetype inputs (`arch`: target season -> arsenal.by_target frame),
     one target season at a time, its training and prediction rows given that season's
     archetypes (fitted on the seasons before it)."""
     if arch is None:
-        return walk_forward(train, predict, feats, targets, centered, models=models)
+        return walk_forward(train, predict, feats, targets, centered, models=models,
+                            early_stopping=early_stopping)
     out = []
     key = ["season", "mlbam_id"]
     for t in targets:
         a = arch[t]
         tr = train[train["season"] < t].merge(a, on=key, how="left")
         pr = predict[predict["season"] == t].merge(a, on=key, how="left")
-        out.append(walk_forward(tr, pr, feats, [t], centered, models=models))
+        out.append(walk_forward(tr, pr, feats, [t], centered, models=models,
+                                early_stopping=early_stopping))
     return pd.concat(out, ignore_index=True)
 
 
@@ -221,7 +227,7 @@ def _fit_rate(train, predict, feats, targets, models, arch, mode, path) -> pd.Da
     if mode not in RATE_MODES:
         raise ValueError(f"unknown rate mode {mode!r}; choose from {RATE_MODES}")
     if mode == "single":
-        return _walk(train, predict, feats, targets, True, models, arch)
+        return _walk(train, predict, feats, targets, True, models, arch, early_stopping=False)
     parts = PARTS if mode.startswith("parts") else (None,)
     roles = ("starter", "reliever") if mode.endswith("role") else (None,)
     if parts[0] is not None:
@@ -240,7 +246,8 @@ def _fit_rate(train, predict, feats, targets, models, arch, mode, path) -> pd.Da
             log.info("Rate model: %s", " ".join(x for x in (part, role) if x))
             rows = tr if part is None else tr.assign(y=tr[f"y_{part}"]).dropna(subset=["y"])
             models[(part, role)] = {}
-            p = _walk(rows, pr, feats, targets, True, models[(part, role)], arch)
+            p = _walk(rows, pr, feats, targets, True, models[(part, role)], arch,
+                      early_stopping=False)
             total = p if total is None else total.merge(
                 p, on=["season", "mlbam_id"], suffixes=("", "_p")).assign(
                 pred=lambda d: d["pred"] + d["pred_p"]).drop(columns="pred_p")
@@ -249,18 +256,21 @@ def _fit_rate(train, predict, feats, targets, models, arch, mode, path) -> pd.Da
 
 
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
-                 stuff=(), extra=PRODUCTION_EXTRA, rate_mode: str = "single") -> pd.DataFrame:
+                 stuff=(), extra=PRODUCTION_EXTRA, rate_mode: str = "single",
+                 reuse: pd.DataFrame | None = None) -> pd.DataFrame:
     """Fit both models walk-forward (rate for every season from 2009, innings from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
     (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
     .attrs: "scores", "rows", "rate" and "models" (rate, innings: target season -> fitted
     model). `stuff`: arsenal inputs to add (features.STUFF); archetypes are fitted per target
-    season (`_walk`). `extra`: optional inputs (EXTRA); the production fit's by default."""
+    season (`_walk`). `extra`: optional inputs (EXTRA); the production fit's by default.
+    `reuse`: rate walk-forward predictions (season, mlbam_id, pred) made with these exact
+    settings, kept for their seasons instead of refitted (not the upcoming one)."""
     rate, inn = frames(path, marcel_inputs(path) if marcel else None, stuff, extra_frame(extra))
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN["innings"], upcoming + 1) if t not in SHORTENED]
     targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
-    rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] >= MIN_RATE_IP)
+    rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] > 0)
                       & rate["y"].notna()]
     arch = None
     if "archetypes" in stuff:
@@ -270,8 +280,13 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
         arch = arsenal.by_target(rate_targets, path)
     log.info("Fitting pitcher rates")
     models = {"rate": {}, "innings": {}}
-    runs9 = _fit_rate(rate_train, rate, features("rate", marcel, stuff, extra), rate_targets,
+    kept = reuse[reuse["season"].isin(rate_targets) & (reuse["season"] < upcoming)] \
+        if reuse is not None else reuse
+    fit_targets = [t for t in rate_targets if kept is None or t not in set(kept["season"])]
+    runs9 = _fit_rate(rate_train, rate, features("rate", marcel, stuff, extra), fit_targets,
                       models["rate"], arch, rate_mode, path)
+    if kept is not None:
+        runs9 = pd.concat([kept[["season", "mlbam_id", "pred"]], runs9], ignore_index=True)
     inn = innings_rows(inn, runs9)
     log.info("Fitting pitcher innings")
     ip = _walk(inn[inn["y"].notna()], inn, features("innings", marcel, stuff, extra), targets,

@@ -253,15 +253,19 @@ def _fit_ml(args: argparse.Namespace) -> None:
         preds = module.fit_and_save(out=None if args.no_save else module.PREDICTIONS_OWN,
                                     marcel=args.marcel)
         pt, _, rate_model, _, _, kind = mlr.FAMILIES[family]
-        time_t, rate_t = mlr.compare_to_production(family, preds, weights[kind],
-                                                   prod=prods[family])
+        time_t, rate_t, cut_t = mlr.compare_to_production(family, preds, weights[kind],
+                                                          prod=prods[family])
         print(f"{family.capitalize()[:-1]} {pt} (holdout, players both predict; WAR-weighted: "
               "each miss at the production model's projected WAR rate):")
         print(mlr.wide(time_t, ["players", "RMSE", "WAR-weighted", "bias"]).to_string(**fmt),
               "\n")
         print(f"{family.capitalize()[:-1]} {rate_model} (holdout RMSE, centered, weighted by "
-              "actual playing time):")
+              "actual playing time; everyone who played):")
         print(mlr.wide(rate_t, ["players", "RMSE"]).to_string(**fmt), "\n")
+        cut = mlr.FAMILIES[family][4]
+        print(f"... over the old training cut ({cut:g}+ {'PA' if family == 'hitters' else 'IP'}; "
+              "keeps fringe players who did well, so it favors a model fitted on the cut):")
+        print(mlr.wide(cut_t, ["players", "RMSE"]).to_string(**fmt), "\n")
         for model, imp in mlr.fit_shap_plots(family, preds, shap_dir).items():
             print(f"Top inputs of the {model} model (mean |SHAP|): "
                   + ", ".join(f"{k} {v:.2f}" for k, v in imp.head(8).items()))

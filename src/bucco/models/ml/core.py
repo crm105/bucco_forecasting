@@ -61,11 +61,16 @@ class Fitted:
         return self.model.predict(x[self.cols])
 
 
-def fit(train: pd.DataFrame, feats: list[str], params: dict, target: int) -> Fitted:
+def fit(train: pd.DataFrame, feats: list[str], params: dict, target: int,
+        early_stopping: bool | str = "auto") -> Fitted:
+    """A tree model of train["y"], weighted by vol and DECAY per season before `target`.
+    `early_stopping`: HistGradientBoosting's ("auto": on, with a random 10% held out, above
+    10,000 rows)."""
     weight = train["vol"] * DECAY ** (target - 1 - train["season"])
     cols = [c for c in feats if train[c].nunique(dropna=True) >= 2]
     model = HistGradientBoostingRegressor(learning_rate=LEARNING_RATE, l2_regularization=L2,
-                                          random_state=0, **params)
+                                          random_state=0, early_stopping=early_stopping,
+                                          **params)
     return Fitted(model.fit(train[cols], train["y"], sample_weight=weight), cols)
 
 
@@ -81,8 +86,8 @@ def rmse(pred, rows: pd.DataFrame, centered: bool) -> float:
     return float(np.sqrt(np.average((p - y) ** 2, weights=w)))
 
 
-def _grid_rmse(params, fit_rows, val, feats, target, centered):
-    return rmse(fit(fit_rows, feats, params, target).predict(val), val, centered)
+def _grid_rmse(params, fit_rows, val, feats, target, centered, early_stopping="auto"):
+    return rmse(fit(fit_rows, feats, params, target, early_stopping).predict(val), val, centered)
 
 
 def _grid_log_loss(params, fit_rows, val, feats, target, n_classes):
@@ -101,11 +106,13 @@ def _parallel(fn, grid, *args) -> list[float]:
 
 def walk_forward(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: list[str],
                  targets, centered: bool, grid: list[dict] | None = None,
-                 models: dict | None = None) -> pd.DataFrame:
+                 models: dict | None = None, early_stopping: bool | str = "auto"
+                 ) -> pd.DataFrame:
     """For each target season: choose `grid` settings (default GRID) on the two seasons before it
     (fitted on the seasons before those), refit on every season before it and predict
     `predict_rows` of that season. train_rows need season, y, vol and the features. Returns
-    season, mlbam_id, pred. `models`, if given, is filled: target season -> its fitted model."""
+    season, mlbam_id, pred. `models`, if given, is filled: target season -> its fitted model.
+    `early_stopping`: passed to every fit (`fit`)."""
     grid = grid or GRID
     usable = train_rows[~train_rows["season"].isin(SHORTENED)]
     out = []
@@ -115,9 +122,10 @@ def walk_forward(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: li
         val_seasons = prior[-2:]
         fit_rows = usable[usable["season"] < min(val_seasons)]
         val = usable[usable["season"].isin(val_seasons)]
-        scores = _parallel(_grid_rmse, grid, fit_rows, val, feats, min(val_seasons), centered)
+        scores = _parallel(_grid_rmse, grid, fit_rows, val, feats, min(val_seasons), centered,
+                           early_stopping)
         best = grid[int(np.argmin(scores))]
-        model = fit(usable[usable["season"] < t], feats, best, t)
+        model = fit(usable[usable["season"] < t], feats, best, t, early_stopping)
         models[t] = model
         rows = predict_rows[predict_rows["season"] == t]
         out.append(rows[["season", "mlbam_id"]].assign(pred=model.predict(rows)))

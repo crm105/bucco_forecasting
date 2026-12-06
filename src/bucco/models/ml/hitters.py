@@ -5,7 +5,10 @@ feature tables (bucco.models.ml.features: marts.ml_batter_features and Statcast)
 
 * offense: next season's park-neutral offense runs per 600 PA, for every hitter with an MLB or
   minor-league line in the four seasons before or on an Opening Day 40-man roster; fitted on
-  hitters with MIN_RATE_PA+ PA (weighted by PA), from FIRST_RATE_TRAIN.
+  every hitter with MLB PA that season (weighted by PA), from FIRST_RATE_TRAIN, without
+  HistGradientBoosting's early stopping. Until 2026-12-05 it was fitted on MIN_RATE_PA+ PA only,
+  a cut on the outcome: hitters who start badly lose their jobs and fall under it, so fringe
+  hitters were over-projected (docs/R&D/calibration.md). MIN_RATE_PA remains a score window.
 * PA: next season's MLB plate appearances for every position player on an Opening Day 40-man
   roster (0 if none), from FIRST_TRAIN; plain RMSE, one row per hitter. Its inputs add the
   offense model's out-of-sample prediction for that season (ml_off600, so the offense model is
@@ -57,7 +60,7 @@ PREDICTIONS_OWN = CACHE_DIR / "derived" / "ml_hitters_own.parquet"
 FIRST_PREDICTED = 2012          # the first season with two earlier roster seasons to tune on
 FIRST_TRAIN = 2009              # the first Opening Day roster season (PA model)
 FIRST_RATE_TRAIN = 2004         # offense model
-MIN_RATE_PA = 100.0
+MIN_RATE_PA = 100.0             # the old training cut, still reported as a score window
 NEW_MLB_PA = 150.0              # "new to the majors": fewer MLB PA than this last season
 CONTEXT = ["ctx_q", "ctx_rank_team", "ctx_team_n", "ctx_role_share", "ctx_team_role",
            "ctx_rank_pos", "ctx_n_pos", "ctx_pos_role", "ctx_gap_pos", "ctx_is_c", "ctx_no_pos"]
@@ -203,23 +206,30 @@ def pa_rows(rows: pd.DataFrame, off: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataF
     return roster_context(rows, positions)
 
 
-def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False) -> pd.DataFrame:
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
+                 reuse: pd.DataFrame | None = None) -> pd.DataFrame:
     """Fit both models walk-forward (offense for every season from FIRST_TRAIN, PA from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_off600 and ml_pa
     (rostered hitters) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
     .attrs: "scores" (holdout RMSE, the PA model against our pipeline's PA where `marcel`),
     "rows" and "rate" (the model rows) and "models" (offense, PA: target season -> fitted
-    model)."""
+    model). `reuse`: offense walk-forward predictions (season, mlbam_id, pred) made with these
+    exact settings, kept for their seasons instead of refitted (not the upcoming one)."""
     rate, rows = frames(path, marcel_inputs(path) if marcel else None)
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN, upcoming + 1) if t not in SHORTENED]
     targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
-    rate_train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] >= MIN_RATE_PA)
+    rate_train = rate[(rate["season"] >= FIRST_RATE_TRAIN) & (rate["vol"] > 0)
                       & rate["y"].notna()]
     log.info("Fitting hitter offense")
     models = {"offense": {}, "PA": {}}
-    off = walk_forward(rate_train, rate, features("offense", marcel), rate_targets,
-                       centered=True, models=models["offense"])
+    kept = reuse[reuse["season"].isin(rate_targets) & (reuse["season"] < upcoming)] \
+        if reuse is not None else reuse
+    fit_targets = [t for t in rate_targets if kept is None or t not in set(kept["season"])]
+    off = walk_forward(rate_train, rate, features("offense", marcel), fit_targets,
+                       centered=True, models=models["offense"], early_stopping=False)
+    if kept is not None:
+        off = pd.concat([kept[["season", "mlbam_id", "pred"]], off], ignore_index=True)
     rows = pa_rows(rows, off, path)
     train = rows[rows["y"].notna()]
     log.info("Fitting hitter PA")
