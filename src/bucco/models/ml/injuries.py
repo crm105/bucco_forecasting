@@ -49,6 +49,46 @@ BIN_MID = (BIN_LOW + BIN_HIGH) / 2.0
 N_BINS = len(BIN_LOW)
 PROBS = [f"p{k}" for k in range(N_BINS)]
 
+# Inputs (`select_features`): a base, "full" (the PA or innings model's) or "pruned" (only inputs
+# with a plausible link to injury: injured-list history and Opening Day status, age and season,
+# workload, roster context, one quality summary, and for hitters position, base stealing, sprint
+# and bat speed, for pitchers fastball and slider velocity; docs/R&D/injury_inputs.md), plus
+# optional groups: "types" (what kind of injury, bucco.models.ml.injury_history) and "load"
+# (pitch counts, velocity, mechanics and command from the pitches, bucco.models.ml.pitch_load).
+BASES = ("full", "pruned")
+EXTRAS = ("types", "load")
+PRODUCTION_INPUTS = ("full",)
+_KEEP = {
+    "batter": (r"^(age|season|ml_off600)$|il_days|il_stints|on_60_day|^(od|prev)_|^on_40$"
+               r"|^ctx_|^pt_|^y\d_(pa|games|mlb_pa|milb_share|milb_level|pos600|sbr)$"
+               r"|^tot\d_(pa|games)$|^y1h2_(vol|share)$"
+               r"|^(sc\d|scavg|scd)_(sprint_speed|avg_swing_speed)$"),
+    "pitcher": (r"^(age|season|ml_runs9)$|il_days|il_stints|on_60_day|^(od|prev)_|^on_40$"
+                r"|^ctx_|^pt_|^y\d_(bf|ip|gs|games|mlb_ip|mlb_gs|gs_share|milb_share|milb_level)$"
+                r"|^tot\d_(bf|ip|gs|games|mlb_ip|mlb_gs)$|^avg\d_gs_share$"
+                r"|^y1h2_(vol|share|gs_share)$|^(sc\d|scavg|scd)_(fb_speed|sl_speed)$"),
+}
+
+
+def select_features(kind: str, full: list[str], inputs=PRODUCTION_INPUTS) -> list[str]:
+    """The injured-list model's inputs for `kind` ("batter", "pitcher") from the playing-time
+    model's `full` list: `inputs` names a base (BASES) and any EXTRAS."""
+    import re
+
+    bad = set(inputs) - set(BASES) - set(EXTRAS)
+    if bad or len(set(inputs) & set(BASES)) != 1:
+        raise ValueError(f"inputs need one of {BASES} and any of {EXTRAS}; got {inputs}")
+    feats = list(full) if "full" in inputs else [c for c in full if re.search(_KEEP[kind], c)]
+    if "types" in inputs:
+        from bucco.models.ml import injury_history
+
+        feats += injury_history.FEATURES
+    if "load" in inputs:
+        from bucco.models.ml import pitch_load
+
+        feats += pitch_load.FEATURES[kind]
+    return feats
+
 
 def il_bin(days) -> np.ndarray:
     """Bin index of each injured-list day count."""
@@ -80,12 +120,12 @@ def draw_availability(probs: np.ndarray, n: int, rng: np.random.Generator) -> np
     return 1.0 - draw_days(probs, n, rng) / SEASON_DAYS
 
 
-def frames(path=DUCKDB_PATH, marcel: bool = False
+def frames(path=DUCKDB_PATH, marcel: bool = False, inputs=PRODUCTION_INPUTS
            ) -> dict[str, tuple[pd.DataFrame, list[str]]]:
     """kind ("batter", "pitcher") -> (rows, features): the learned playing-time models' rostered
-    rows and inputs (with the saved rate predictions of `bucco fit-ml --targets hitters
-    pitchers`), target y = next season's injured-list bin (unknown for the upcoming season),
-    il_days and vol = 1. `marcel`: with Marcel's inputs too."""
+    rows (with the saved rate predictions of `bucco fit-ml --targets hitters pitchers`), target
+    y = next season's injured-list bin (unknown for the upcoming season), il_days and vol = 1;
+    inputs as `select_features` picks them. `marcel`: with Marcel's inputs too."""
     from bucco.models.ml import hitters, pitchers
 
     with duckdb.connect(str(path), read_only=True) as con:
@@ -105,8 +145,24 @@ def frames(path=DUCKDB_PATH, marcel: bool = False
         rows["il_days"] = rows["il_days"].fillna(0.0).where(done)
         rows["y"] = pd.Series(il_bin(rows["il_days"].fillna(0.0)), rows.index).where(done)
         rows["vol"] = 1.0
-        out[kind] = (rows, feats)
+        rows = _with_extras(rows, kind, inputs, path)
+        out[kind] = (rows, select_features(kind, feats, inputs))
     return out
+
+
+def _with_extras(rows: pd.DataFrame, kind: str, inputs, path) -> pd.DataFrame:
+    """rows with the EXTRAS inputs that `inputs` names merged in (season, mlbam_id)."""
+    if "types" in inputs:
+        from bucco.models.ml import injury_history
+
+        rows = injury_history.with_defaults(
+            rows.merge(injury_history.features(path), on=["season", "mlbam_id"], how="left"))
+    if "load" in inputs:
+        from bucco.models.ml import pitch_load
+
+        rows = rows.merge(pitch_load.features(kind, path), on=["season", "mlbam_id"],
+                          how="left")
+    return rows
 
 
 def base_rates(rows: pd.DataFrame, targets) -> pd.DataFrame:
@@ -201,13 +257,13 @@ def hurdle_proba(train_rows: pd.DataFrame, predict_rows: pd.DataFrame, feats: li
 
 
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, method: str = "bins",
-                 marcel: bool = False) -> pd.DataFrame:
+                 marcel: bool = False, inputs=PRODUCTION_INPUTS) -> pd.DataFrame:
     """Fit both kinds walk-forward for every season from FIRST_PREDICTED to the upcoming one and
     save season, mlbam_id, kind, p0 .. p5 and il_exp_days to `out` (None: don't save). `marcel`:
-    with Marcel's inputs. Holdout scores and calibration tables are in .attrs["scores"] and
-    .attrs["calibration"]."""
+    with Marcel's inputs; `inputs`: see `select_features`. Holdout scores and calibration tables
+    are in .attrs["scores"] and .attrs["calibration"]."""
     preds, scores, calib = [], {}, {}
-    for kind, (rows, feats) in frames(path, marcel).items():
+    for kind, (rows, feats) in frames(path, marcel, inputs).items():
         upcoming = int(rows["season"].max())
         targets = [t for t in range(FIRST_PREDICTED, upcoming + 1) if t not in SHORTENED]
         train = rows[(rows["season"] >= FIRST_TRAIN) & rows["y"].notna()]
@@ -217,7 +273,7 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, method: str = "bins",
         else:
             models: dict = {}
             pred = walk_forward_proba(train, rows, feats, targets, N_BINS, models=models)
-            if out == PREDICTIONS_OWN and not marcel:
+            if out == PREDICTIONS_OWN and not marcel and tuple(inputs) == PRODUCTION_INPUTS:
                 save_upcoming(f"{kind}_injuries", upcoming, models[upcoming])
         scores[kind], calib[kind] = score(pred, rows), calibration(pred, rows)
         preds.append(pred.assign(kind=kind))
