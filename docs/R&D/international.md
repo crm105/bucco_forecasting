@@ -34,7 +34,8 @@ Major-league deals only, two features:
 
 - `l_rel = log(AAV / qualifying offer)`, which puts contracts from different winters on one
   scale.
-- `yrs`, the guaranteed years.
+- `yrs`, the guaranteed years (pitchers); `age` on July 1 of the season (hitters, from
+  2026-12-07, see below).
 
 Raw dollars, the posting fee and a single "contract value" feature were also tried; none did
 better than these two.
@@ -89,6 +90,41 @@ otherwise avoid. It is justified because the learned models have no data on thes
 which they can't fix on their own. The old production rows are kept in
 `evaluate.backtest_results` as `ml_il_sim_depth.pre_intl`.
 
+## Age and source league for hitters (2026-12-07)
+
+The years term in the hitters' PA fit was −71 PA per guaranteed year. That came from young Cubans
+on long deals who spent their first season in the minors (Gurriel, 7 years, 0 PA; Díaz,
+Guerrero, Arruebarrena), so Sato (6 years, age 27) was projected 334 PA. The source league
+(`from_league`) was already in the file. Age is computed from the MLB birth date, on July 1 of
+the season: Cubans average 25, NPB and KBO signings 30.
+
+Walk-forward on the saved predictions (each set: intercept plus these features):
+
+| Feature set | Hitters' PA, walk-forward (15) | Leave-one-season-out (23) | Pitchers' IP, walk-forward (31) |
+| --- | --- | --- | --- |
+| value + years (before) | 165 | 225 | 60.6 |
+| value + age | **147** | **217** | 59.5 |
+| value + years + age | 200 | 225 | 62.1 |
+| value + years + Cuba | 171 | — | 60.5 |
+| value + years + age + Cuba | 234 | — | 71.9 |
+| value + years + age + league | 235 | — | 73.5 |
+| value only | 192 | 240 | 57.0 |
+
+- **League adds nothing once age is in:** each version with country flags overfits the 15-23
+  hitter contracts.
+- **Hitters: value + age.** Each year of age adds about 51 PA: established NPB and KBO hitters
+  play at once, while young Cubans start in the minors.
+- **Pitchers: no set is clearly better** (all within 3 IP), so they keep value + years.
+
+Backtest, against value + years (old rows kept as `ml_il_sim_depth.intl_yrs`):
+
+- **Changed hitters (15):** PA RMSE 164 → 136, WAR RMSE 1.12 → 1.03, better in 7 of 9 seasons.
+  All 25 hitters: PA 249 → 239, WAR 1.84 → 1.81.
+- **Overall:** PA 81.34 → 81.31; team WAR (8.46) and wins (9.34, 7.43) unchanged; no season
+  moves more than 0.03 wins.
+
+Sato's 2027 projection rises from 334 to 457 PA.
+
 ## Known gaps
 
 - **Role:** the contract carries no role, so relievers on large deals get innings sized for a
@@ -97,6 +133,9 @@ which they can't fix on their own. The old production rows are kept in
   reliever throws. A
   starter/reliever flag in the contract file is the obvious next feature, once there are enough
   rows.
+- **Pitchers' runs per 9:** on the 32 signings with 20 or more innings, the shift improves WAR
+  per 180 innings (2.42 → 2.30) but worsens runs per 9 (0.87 → 0.91), the target it is fitted
+  to. That's a small sample; it needs a look before more weight goes on it.
 - **Minor-league deals and players without a reported guarantee** are left as the learned
   models project them.
 - **Only the first contract season is adjusted.** After that, the player has MLB history.

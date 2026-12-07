@@ -11,7 +11,7 @@ def _contracts(n, first=2014):
     rng = np.random.default_rng(0)
     return pd.DataFrame({"season": first + np.arange(n) // 2, "mlbam_id": 100 + np.arange(n),
                          "l_rel": rng.normal(-1.0, 0.8, n), "yrs": rng.integers(1, 6, n)
-                         .astype(float)})
+                         .astype(float), "age": rng.uniform(21, 34, n)})
 
 
 def test_hitter_pa_from_earlier_contracts_only(monkeypatch):
@@ -53,4 +53,5 @@ def test_contract_file_parses():
     k = intl.contracts()
     assert len(k) > 50
     assert k["l_rel"].notna().all() and (k["yrs"] >= 1).all()
+    assert k["age"].between(17, 40).all()
     assert not k.duplicated(["season", "mlbam_id"]).any()

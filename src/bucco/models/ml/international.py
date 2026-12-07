@@ -3,11 +3,12 @@
 The learned models see no history for a player arriving from NPB, KBO or Cuba, so a Yamamoto and a
 depth signing get the same row: depth-level playing time and the group's average rate. Their
 contract (data/manual/international_signings.csv) is the market's view of what our data cannot
-see. Two features, for major-league deals only:
+see. Two features per fit, for major-league deals only:
 
 * log(AAV / qualifying offer of that offseason) (data/manual/qualifying_offer.csv), so contracts
   from different winters are on one scale;
-* guaranteed years.
+* hitters: age on July 1 of the season (young signings, mostly Cuban, often start in the
+  minors); pitchers: guaranteed years. Source league adds nothing once age is in.
 
 In the first season a contract covers, with fits on earlier contracts only (MIN_TRAIN or more;
 2020 left out as a target):
@@ -37,12 +38,14 @@ QUALIFYING_OFFER = MANUAL_DIR / "qualifying_offer.csv"
 MIN_TRAIN = 8            # earlier contracts needed before a season's fit is used
 MIN_RATE_IP = 20.0       # innings for a pitcher's season to count in the rate fit
 CAPS = {"ml_pa": 700.0, "ml_ip": 220.0}
-FEATURES = ["l_rel", "yrs"]
+FEATURES = {"batter": ["l_rel", "age"], "pitcher": ["l_rel", "yrs"]}
 
 
-def contracts(path: Path = CONTRACTS, qo_path: Path = QUALIFYING_OFFER) -> pd.DataFrame:
-    """season (first season the deal covers), mlbam_id, l_rel, yrs: major-league deals with a
-    reported guarantee, one row per player and season."""
+def contracts(path: Path = CONTRACTS, qo_path: Path = QUALIFYING_OFFER,
+              db: Path = DUCKDB_PATH) -> pd.DataFrame:
+    """season (first season the deal covers), mlbam_id, from_league, l_rel, yrs, age (on July 1
+    of the season, from the MLB birth date): major-league deals with a reported guarantee, one
+    row per player and season."""
     k = pd.read_csv(path, dtype={"mlbam_id": "Int64"})
     qo = pd.read_csv(qo_path).set_index("season")["qo_usd"]
     k = k[(k["deal_level"] == "major") & k["mlbam_id"].notna() & k["guarantee_usd"].notna()
@@ -51,8 +54,13 @@ def contracts(path: Path = CONTRACTS, qo_path: Path = QUALIFYING_OFFER) -> pd.Da
     k["mlbam_id"] = k["mlbam_id"].astype("int64")
     k["yrs"] = k["years"].astype(float)
     k["l_rel"] = np.log(k["guarantee_usd"] / k["yrs"] / k["season"].map(qo))
-    return k.dropna(subset=["l_rel"]).drop_duplicates(["season", "mlbam_id"])[
-        ["season", "mlbam_id", "l_rel", "yrs"]].reset_index(drop=True)
+    with duckdb.connect(str(db), read_only=True) as con:
+        born = con.sql("select mlbam_id, birth_date from staging.stg_mlb__people").df()
+    k = k.merge(born, on="mlbam_id", how="left")
+    k["age"] = (pd.to_datetime(k["season"].astype(str) + "-07-01")
+                - pd.to_datetime(k["birth_date"])).dt.days / 365.25
+    return k.dropna(subset=["l_rel", "age"]).drop_duplicates(["season", "mlbam_id"])[
+        ["season", "mlbam_id", "from_league", "l_rel", "yrs", "age"]].reset_index(drop=True)
 
 
 def _targets(path=DUCKDB_PATH) -> dict[str, pd.DataFrame]:
@@ -82,21 +90,22 @@ def training_rows(kind: str, preds: pd.DataFrame, k: pd.DataFrame,
 
 
 def fits(kind: str, rows: pd.DataFrame, season: int) -> dict[str, np.ndarray]:
-    """Coefficients (intercept, l_rel, yrs) fitted on contracts before `season`, per adjusted
-    column; empty where fewer than MIN_TRAIN contracts."""
+    """Coefficients (intercept, FEATURES[kind]) fitted on contracts before `season`, per
+    adjusted column; empty where fewer than MIN_TRAIN contracts."""
     tr = rows[rows["season"] < season]
+    f = FEATURES[kind]
     out = {}
     if kind == "batter":
         if len(tr) >= MIN_TRAIN:
-            out["ml_pa"] = _wls(tr[FEATURES].to_numpy(), tr["target_pa"].to_numpy(),
+            out["ml_pa"] = _wls(tr[f].to_numpy(), tr["target_pa"].to_numpy(),
                                 np.ones(len(tr)))
         return out
     if len(tr) >= MIN_TRAIN:
-        out["ml_ip"] = _wls(tr[FEATURES].to_numpy(), (tr["target_ip"] - tr["ml_ip"]).to_numpy(),
+        out["ml_ip"] = _wls(tr[f].to_numpy(), (tr["target_ip"] - tr["ml_ip"]).to_numpy(),
                             np.ones(len(tr)))
     r = tr[(tr["target_ip"] >= MIN_RATE_IP) & tr["ml_runs9"].notna()]
     if len(r) >= MIN_TRAIN:
-        out["ml_runs9"] = _wls(r[FEATURES].to_numpy(), (r["runs9"] - r["ml_runs9"]).to_numpy(),
+        out["ml_runs9"] = _wls(r[f].to_numpy(), (r["runs9"] - r["ml_runs9"]).to_numpy(),
                                r["target_ip"].to_numpy())
     return out
 
@@ -114,7 +123,7 @@ def adjust(bat_preds: pd.DataFrame, pit_preds: pd.DataFrame, path=DUCKDB_PATH,
         hit = preds.reset_index().merge(k, on=["season", "mlbam_id"])
         for season, g in hit.groupby("season"):
             coef = fits(kind, rows, int(season))
-            X = np.column_stack([np.ones(len(g)), g[FEATURES].to_numpy()])
+            X = np.column_stack([np.ones(len(g)), g[FEATURES[kind]].to_numpy()])
             for col, b in coef.items():
                 value = X @ b
                 if kind == "pitcher":
