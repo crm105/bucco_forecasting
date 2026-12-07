@@ -36,3 +36,11 @@ America and Wikipedia's posting-system table. These rows were the least certain 
 - Yoon (2014)
 - posting fees for Ha-Seong Kim, Imai, Murakami and Sasaki
 - the 2027 rows, from very recent reporting
+
+## Contract-value baseline (`qualifying_offer.csv`)
+
+To compare contracts across years, divide AAV by the qualifying offer of the offseason the
+contract was signed in (`season` = the first season the offer covers). The qualifying offer is
+the average of the 125 highest MLB salaries, which makes it the price of a good free agent.
+It began in the 2012-13 offseason. The 2010-2012 rows extend the 2013-2019 trend (5.2% a year)
+and are marked `extrapolated`. Add each October's new value with its source.
