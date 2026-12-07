@@ -221,3 +221,23 @@ models:
           - dbt_utils.accepted_range:
               min_value: 0
               max_value: 1.01
+
+  - name: int__il_stints
+    description: >
+      One row per injured-list placement from 2009: start (the retroactive date when there is
+      one), the next activation (2100-01-01 if none), the same held to that regular season, the
+      injury named in the transaction text, its body group, and severe and traumatic flags from
+      the text. Placements of a season ending at the same activation are one episode. Feeds
+      player_il_seasons and the kind-of-injury inputs of the injured-list model
+      (bucco.models.ml.injury_history; docs/R&D/injury_inputs.md).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns: [transaction_id, mlbam_id]
+    columns:
+      - name: body_group
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [head, elbow, shoulder, hand, arm, core, leg_soft, leg_joint, other]
+      - name: start_day
+        data_tests: [not_null]

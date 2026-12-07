@@ -7,32 +7,13 @@
   duplicated or overlapping entries (2021 lists some placements twice and records moves to the
   60-day list as new placements, without retroactive dates) cannot double-count. A player
   released or traded while on the list counts to his next activation anywhere, or season's end.
-  Players never on the list have no row. Features for our playing-time models.
+  Players never on the list have no row. Features for our playing-time models. Stints come from
+  int__il_stints.
 #}
 
 with tx as (
 
     select * from {{ ref('stg_mlb__il_transactions') }}
-
-),
-
-bounds as (
-
-    select season, min(game_date)::date as first_day, max(game_date)::date as last_day
-    from {{ ref('stg_mlb__schedules') }}
-    group by season
-
-),
-
-placed as (
-
-    select
-        tx.season,
-        tx.mlbam_id,
-        coalesce(least(tx.retro_date, tx.effective_date), tx.effective_date) as start_day,
-        tx.list_days
-    from tx
-    where tx.event = 'placed'
 
 ),
 
@@ -46,30 +27,10 @@ sixty as (
 
 ),
 
-stints as (
-
-    select
-        placed.season,
-        placed.mlbam_id,
-        placed.start_day,
-        placed.list_days,
-        coalesce((select min(a.effective_date) from tx as a
-                  where a.mlbam_id = placed.mlbam_id and a.event = 'activated'
-                    and a.effective_date > placed.start_day), date '2100-01-01') as end_day
-    from placed
-
-),
-
 clipped as (
 
-    select
-        stints.season,
-        stints.mlbam_id,
-        stints.list_days,
-        greatest(stints.start_day, bounds.first_day)                       as start_day,
-        least(stints.end_day - 1, bounds.last_day)                         as end_day
-    from stints
-    inner join bounds on bounds.season = stints.season
+    select season, mlbam_id, list_days, clip_start as start_day, clip_end as end_day
+    from {{ ref('int__il_stints') }}
 
 ),
 
