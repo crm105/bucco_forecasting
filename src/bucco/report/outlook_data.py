@@ -104,6 +104,15 @@ LEADERS = 20              # players per leaders table
 FA_CANDIDATES = 40        # unsigned batters re-optimized (best by WAR per 600 PA)
 FA_MIN_PA = 150           # projected PA for an unsigned batter to be screened
 FA_SHOWN = 10
+# Who counts as a free agent: the projection file lists every unsigned player in pro ball,
+# minor leaguers included, most at a placeholder 1 PA or 1 IP, and the learned models would
+# give those placeholders a full role (low-A hitters at 0.8 WAR). An unsigned player is a
+# candidate only if the file projects him for a real role (FA_ROLE, in its own PA or IP) or
+# he played in the majors last season (FA_LAST_SEASON, PA or IP). The second clause keeps
+# big leaguers the file gives a token role (Castellanos, Taillon) and drops the retired
+# (Kershaw, Morton: no innings last season).
+FA_ROLE = {"batters": 50.0, "pitchers": 10.0}
+FA_LAST_SEASON = {"batters": 100.0, "pitchers": 20.0}
 SP_IP = 175.0             # innings a signed starter is credited with
 RP_MIN_IP = 30.0          # relievers this busy count as the team's bullpen
 RECENT_SEASONS = 5        # "recent" backtest window
@@ -471,6 +480,32 @@ def free_agent_pitchers(unsigned: pd.DataFrame, pitchers: pd.DataFrame, team_id:
     return top, base
 
 
+def real_free_agents(unsigned: pd.DataFrame, kind: str,
+                     last_season: pd.DataFrame) -> pd.DataFrame:
+    """The unsigned players (`unsigned_players` rows) who are real free agents: projected for
+    at least FA_ROLE[kind] PA or IP, or with at least FA_LAST_SEASON[kind] in the majors last
+    season (`last_season`: mlbam_id, playing_time)."""
+    if unsigned.empty:
+        return unsigned
+    col = "plate_appearances" if kind == "batters" else "innings_pitched"
+    busy = last_season.loc[last_season["playing_time"] >= FA_LAST_SEASON[kind], "mlbam_id"]
+    keep = (unsigned[col].fillna(0) >= FA_ROLE[kind]) | unsigned["mlbam_id"].isin(set(busy))
+    return unsigned[keep].reset_index(drop=True)
+
+
+def free_agent_pool(source: str, season: int, kind: str, projections_dir: Path = INPUT_DIR,
+                    path=DUCKDB_PATH) -> pd.DataFrame:
+    """`source`'s unsigned players for the season (batters or pitchers), real free agents only
+    (`real_free_agents`, on the majors' playing time of the season before)."""
+    unsigned = unsigned_players(source, season, kind, projections_dir)
+    if unsigned.empty:
+        return unsigned
+    played = _query("select mlbam_id, sum(playing_time) as playing_time "
+                    "from marts.player_team_seasons where season = ? and part = ? group by 1",
+                    [season - 1, "batting" if kind == "batters" else "pitching"], path)
+    return real_free_agents(unsigned, kind, played)
+
+
 # ---- player rows --------------------------------------------------------------------------
 def marcel_rows(source: str, season: int, path=DUCKDB_PATH,
                 projections_dir: Path = INPUT_DIR,
@@ -515,7 +550,7 @@ def marcel_rows(source: str, season: int, path=DUCKDB_PATH,
     pit_all = pit_all.rename(columns={"ip": "innings_pitched"})
 
     def unsigned(rows: pd.DataFrame, kind: str) -> pd.DataFrame:
-        ids = unsigned_players(UNSIGNED_SOURCE, season, kind, projections_dir)
+        ids = free_agent_pool(UNSIGNED_SOURCE, season, kind, projections_dir, path)
         if ids.empty:
             return ids
         free = set(ids["mlbam_id"]) - set(roster["mlbam_id"])
@@ -599,7 +634,7 @@ def learned_rows(season: int, team_id: int, path=DUCKDB_PATH,
     pitchers = staff_rows(team_pit, so.LEVERAGE, staff_alloc)
 
     def unsigned(kind: str) -> pd.DataFrame:
-        ids = unsigned_players(UNSIGNED_SOURCE, season, kind, projections_dir)
+        ids = free_agent_pool(UNSIGNED_SOURCE, season, kind, projections_dir, path)
         if ids.empty:
             return ids
         free = pd.DataFrame({"mlbam_id": sorted(set(ids["mlbam_id"]) - set(roster["mlbam_id"])),
@@ -630,8 +665,8 @@ def projection_rows(source: str, season: int, path=DUCKDB_PATH,
     proj = _query("select * from marts.player_projections where source = ? and season = ? "
                   "and team_id is not null and mlbam_id is not null", [source, season], path)
     return (proj[proj["player_type"] == "batter"], proj[proj["player_type"] == "pitcher"],
-            unsigned_players(source, season, "batters", projections_dir),
-            unsigned_players(source, season, "pitchers", projections_dir))
+            free_agent_pool(source, season, "batters", projections_dir, path),
+            free_agent_pool(source, season, "pitchers", projections_dir, path))
 
 
 # ---- park fit ----------------------------------------------------------------------------

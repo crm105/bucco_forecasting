@@ -62,6 +62,22 @@ def test_an_unknown_placeholder_is_rejected(tmp_path):
 
 
 # ---- free agents -------------------------------------------------------------------------
+def test_only_real_free_agents_are_candidates():
+    unsigned = pd.DataFrame({"player_name": ["Regular", "Token role", "Low-A", "Retired"],
+                             "mlbam_id": [1, 2, 3, 4],
+                             "plate_appearances": [600.0, 15.0, 1.0, 1.0]})
+    last_season = pd.DataFrame({"mlbam_id": [1, 2, 4], "playing_time": [650.0, 300.0, 0.0]})
+    kept = od.real_free_agents(unsigned, "batters", last_season)
+    assert list(kept["player_name"]) == ["Regular", "Token role"]
+
+    pitchers = pd.DataFrame({"player_name": ["Starter", "Reliever", "Placeholder"],
+                             "mlbam_id": [5, 6, 7], "innings_pitched": [150.0, 1.0, 1.0]})
+    last_season = pd.DataFrame({"mlbam_id": [6, 7],
+                                "playing_time": [od.FA_LAST_SEASON["pitchers"], 5.0]})
+    kept = od.real_free_agents(pitchers, "pitchers", last_season)
+    assert list(kept["player_name"]) == ["Starter", "Reliever"]
+
+
 def test_pitching_gain_is_measured_against_the_weakest_starter():
     team = pd.DataFrame({"team_id": 1, "player_name": ["Ace", "Mid", "Weak", "Pen"],
                          "games": [30, 30, 30, 60], "games_started": [30, 30, 30, 0],
