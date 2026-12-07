@@ -53,6 +53,10 @@ PITCHER = ["pl_pitches", "pl_start_mean", "pl_start_max", "pl_starts_105", "pl_b
            "pl_hbp100", "pl_zone_late", "pl_ball_late", "pl_spread_late", "pl_ball_chg"]
 BATTER = ["hb_hbp", "hb_hbp3", "hb_bat_late", "hb_c_games"]
 FEATURES = {"pitcher": PITCHER, "batter": BATTER}
+# the few with a direction in the univariate checks (docs/R&D/injury_inputs.md): velocity fade,
+# command lost late in the season, arm-angle change; none for hitters
+CORE = {"pitcher": ["pl_fb_late", "pl_fb_ingame", "pl_ball_late", "pl_zone_late", "pl_arm_chg"],
+        "batter": []}
 
 _COLS = ["game_pk", "game_date", "game_type", "pitcher", "batter", "fielder_2", "inning",
          "inning_topbot", "at_bat_number", "pitch_number", "pitch_type", "release_speed",

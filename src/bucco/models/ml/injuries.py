@@ -3,11 +3,13 @@
 For every hitter and pitcher on an Opening Day 40-man roster, a tree classifier
 (`core.walk_forward_proba`, fitted walk-forward and tuned on log loss per target season) gives
 the chance that his injured-list days next season fall in each of BINS: none, 1-20, 21-45,
-46-90, 91-140, 141 or more. Hitters and pitchers get separate models, on the same rows and
-inputs as the learned PA and innings models (bucco.models.ml.hitters, .pitchers): four seasons
-of playing time, rates, injured-list days, stints and 60-day stints, totals and averages, last
-season's second half, Statcast, age, Opening Day status (on the 60-day or a short list) this
-season and last, the learned rate and roster context. No Marcel input.
+46-90, 91-140, 141 or more. Hitters and pitchers get separate models, on the same rows as the
+learned PA and innings models (bucco.models.ml.hitters, .pitchers). Inputs (PRODUCTION_INPUTS,
+since 2026-12-06): the pruned set of theirs (four seasons of injured-list days, stints and
+60-day stints, Opening Day status this season and last, age, workload, roster context, the
+learned rate, and speed for hitters, velocity for pitchers) and the kind of injury
+(bucco.models.ml.injury_history: days by body group, repeats, severe and UCL history, the
+traumatic share, the Opening Day injury). No Marcel input. docs/R&D/injury_inputs.md.
 
 The bins give each player his own distribution of time lost, for the injury simulation
 (bucco.models.injury_sim): a draw picks a bin by its probability, then a day count uniformly
@@ -54,10 +56,11 @@ PROBS = [f"p{k}" for k in range(N_BINS)]
 # workload, roster context, one quality summary, and for hitters position, base stealing, sprint
 # and bat speed, for pitchers fastball and slider velocity; docs/R&D/injury_inputs.md), plus
 # optional groups: "types" (what kind of injury, bucco.models.ml.injury_history) and "load"
-# (pitch counts, velocity, mechanics and command from the pitches, bucco.models.ml.pitch_load).
+# (pitch counts, velocity, mechanics and command from the pitches, bucco.models.ml.pitch_load) or
+# "load_core" (its velocity fade, late-season command and arm-angle change alone).
 BASES = ("full", "pruned")
-EXTRAS = ("types", "load")
-PRODUCTION_INPUTS = ("full",)
+EXTRAS = ("types", "load", "load_core")
+PRODUCTION_INPUTS = ("pruned", "types")   # adopted 2026-12-06 (docs/R&D/injury_inputs.md)
 _KEEP = {
     "batter": (r"^(age|season|ml_off600)$|il_days|il_stints|on_60_day|^(od|prev)_|^on_40$"
                r"|^ctx_|^pt_|^y\d_(pa|games|mlb_pa|milb_share|milb_level|pos600|sbr)$"
@@ -87,6 +90,10 @@ def select_features(kind: str, full: list[str], inputs=PRODUCTION_INPUTS) -> lis
         from bucco.models.ml import pitch_load
 
         feats += pitch_load.FEATURES[kind]
+    elif "load_core" in inputs:
+        from bucco.models.ml import pitch_load
+
+        feats += pitch_load.CORE[kind]
     return feats
 
 
@@ -157,7 +164,7 @@ def _with_extras(rows: pd.DataFrame, kind: str, inputs, path) -> pd.DataFrame:
 
         rows = injury_history.with_defaults(
             rows.merge(injury_history.features(path), on=["season", "mlbam_id"], how="left"))
-    if "load" in inputs:
+    if "load" in inputs or "load_core" in inputs:
         from bucco.models.ml import pitch_load
 
         rows = rows.merge(pitch_load.features(kind, path), on=["season", "mlbam_id"],

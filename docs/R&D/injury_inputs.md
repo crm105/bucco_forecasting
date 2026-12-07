@@ -82,11 +82,31 @@ saved fit of the full inputs.
   fifth against bottom) on too short a history. Univariate: interactions (fade in older starters,
   command after heavy workloads) are not tested by them, only by the refit.
 
+Slim pitch load (`inputs=("pruned", "types", "load_core")`: velocity fade, late-season ball and
+zone share, arm-angle change; `pitch_load.CORE`) on top of pruned + kind of injury, pitchers 2017
+on: log loss 1.2719 against 1.2757 without (better in 2 of 9 seasons), days RMSE 49.03 against
+49.06 (5 of 9). A tie at best; hitters unchanged.
+
 ## Decision
 
-Pruned + kind of injury is the candidate for production. Pitch load stays as an option
-(`inputs=("pruned", "load")`), not used. A smaller set (velocity fade, late-season ball and zone
-share, arm-angle change) is untested; arm angle needs more seasons.
+Adopted 2026-12-06: production inputs are pruned + kind of injury (`injuries.PRODUCTION_INPUTS`).
+Pitch load, full and slim, stays as an option, not used; arm angle may earn a retest with more
+seasons.
+
+Through the forecast (`ml_il_sim_depth`, same seasons), before and after:
+
+| | Before | After |
+| --- | --- | --- |
+| Hitter playing time, PA RMSE (bias) | 81.50 (-10.59) | 81.43 (-10.67) |
+| Hitter playing time, WAR | 0.23 | 0.23 |
+| Pitcher playing time, IP RMSE (bias) | 21.61 (-2.97) | 21.53 (-3.00) |
+| Pitcher playing time, WAR | 0.23 | 0.22 |
+| Team WAR, total | 8.44 | 8.45 |
+| Wins RMSE | 9.31 | 9.33 |
+
+Playing time a little better for both; wins a tie (better in 6 of 14 seasons, every season within
+0.12 wins; 2022-24 slightly worse). The injured-list model's own gain is clear; most of a player's
+playing-time error is not injury.
 
 The in-season question (timing, mid-season updating) is in
 [injury_in_season.md](injury_in_season.md).

@@ -18,7 +18,9 @@ def test_pruned_keeps_injury_workload_and_velocity_and_drops_rates():
     assert kept == ["age", "season", "y1_il_days", "tot3_il_days", "y2_on_60_day", "od_il_60",
                     "y1_ip", "tot2_mlb_gs", "avg3_gs_share", "sc1_fb_speed", "scd_fb_speed",
                     "ml_runs9", "ctx_q"]
-    assert il.select_features("pitcher", full) == full
+    assert il.select_features("pitcher", full, ("full",)) == full
+    assert il.select_features("pitcher", full) == \
+        il.select_features("pitcher", full, il.PRODUCTION_INPUTS)
     assert il.select_features("pitcher", full, ("full", "types"))[-len(ih.FEATURES):] \
         == ih.FEATURES
     with pytest.raises(ValueError):
