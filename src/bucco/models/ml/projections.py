@@ -344,11 +344,14 @@ def make_ml_il_sim_model():
 
 def make_ml_il_sim_depth_model():
     """`ml_il_sim` with each team's replacement-level innings valued by its organization's
-    projected depth (bucco.models.depth_credit). From 2012."""
+    projected depth (bucco.models.depth_credit), and foreign professionals' first season on
+    their MLB deal from their contract (bucco.models.ml.international, from 2026-12-07). From
+    2012."""
     from bucco.models.depth_chart_model import DepthChartModel
     from bucco.models.player_inputs import IL_SIMS
 
-    return DepthChartModel(load_ml_data(IL_SIMS, depth=True), name="ml_il_sim_depth")
+    return DepthChartModel(load_ml_data(IL_SIMS, depth=True, international=True),
+                           name="ml_il_sim_depth")
 
 
 def make_ml_il_sim_depth_steamer_model():
@@ -359,13 +362,3 @@ def make_ml_il_sim_depth_steamer_model():
 
     return DepthChartModel(load_ml_data(IL_SIMS, depth=True, steamer=True),
                            name="ml_il_sim_depth_steamer")
-
-
-def make_ml_il_sim_depth_intl_model():
-    """`ml_il_sim_depth` with foreign professionals' first season on their MLB deal from their
-    contract (bucco.models.ml.international). From 2012."""
-    from bucco.models.depth_chart_model import DepthChartModel
-    from bucco.models.player_inputs import IL_SIMS
-
-    return DepthChartModel(load_ml_data(IL_SIMS, depth=True, international=True),
-                           name="ml_il_sim_depth_intl")

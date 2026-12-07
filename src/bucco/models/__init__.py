@@ -4,7 +4,6 @@ from bucco.models.base import SeasonForecaster
 from bucco.models.blend import BlendModel, make_blend_optimized_model
 from bucco.models.depth_chart_model import DepthChartModel, PlayerData
 from bucco.models.ml.projections import (
-    make_ml_il_sim_depth_intl_model,
     make_ml_il_sim_depth_model,
     make_ml_il_sim_depth_steamer_model,
     make_ml_il_sim_model,
@@ -48,7 +47,6 @@ REGISTRY = {
     "ml_il_sim": make_ml_il_sim_model,
     "ml_il_sim_depth": make_ml_il_sim_depth_model,
     "ml_il_sim_depth_steamer": make_ml_il_sim_depth_steamer_model,
-    "ml_il_sim_depth_intl": make_ml_il_sim_depth_intl_model,
 }
 
 # The model we stand behind: the default for `bucco report`. Chosen, not ranked: on the wins
@@ -58,6 +56,8 @@ REGISTRY = {
 # organization's projected depth (bucco.models.depth_credit), a channel for depth gains.
 # Pitcher rates and innings take staff context and late-season stuff (pitchers.PRODUCTION_EXTRA,
 # from 2026-12-04); the rate model takes pitch-parts grades in place of raw Statcast (2026-12-06).
+# International signings' first season comes from their contract (docs/R&D/international.md,
+# 2026-12-07).
 FRONTIER = "ml_il_sim_depth"
 
 __all__ = [
@@ -81,7 +81,6 @@ __all__ = [
     "make_marcel_parkfit_model",
     "make_marcel_parkfit_optimized_model",
     "make_marcel_staff_optimized_model",
-    "make_ml_il_sim_depth_intl_model",
     "make_ml_il_sim_depth_model",
     "make_ml_il_sim_depth_steamer_model",
     "make_ml_il_sim_model",
