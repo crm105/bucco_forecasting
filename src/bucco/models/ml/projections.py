@@ -268,7 +268,7 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH, pitcher_preds=Non
 
 def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
                  depth: bool = False, pitcher_preds=None, org: bool = False,
-                 steamer: bool = False):
+                 steamer: bool = False, international: bool = False):
     """PlayerData for `ml_il_sim`: the learned projections on each team's Opening Day 40-man
     roster, both optimizers, the learned injured-list draws (`injury_sims` per team-season), each
     batter capped at his drawn PA anchor, aging hitters credited at DH, reliever leverage; anyone
@@ -280,7 +280,9 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
     _rate_all file) in place of the production one, for experiments; `org`: a team-level
     organization pitching effect from that fit's persistent team error
     (bucco.models.org_effect); `steamer`: every learned rate an even average with Steamer's
-    (bucco.models.ml.steamer_blend), playing time as learned."""
+    (bucco.models.ml.steamer_blend), playing time as learned; `international`: foreign
+    professionals' first season on their MLB deal from their contract
+    (bucco.models.ml.international)."""
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
     from bucco.models.depth_chart_model import PlayerData
@@ -294,6 +296,10 @@ def load_ml_data(injury_sims: int, impute: bool = False, path=DUCKDB_PATH,
         matchups = con.sql("select season, team_id, opponent_id, games "
                            "from marts.team_matchups").df()
     bat_preds, pit_preds = placed_predictions(roster, path, pitcher_preds)
+    if international:
+        from bucco.models.ml import international as intl
+
+        bat_preds, pit_preds = intl.adjust(bat_preds, pit_preds, path)
     st = None
     if steamer:
         from bucco.models.ml import steamer_blend
@@ -353,3 +359,13 @@ def make_ml_il_sim_depth_steamer_model():
 
     return DepthChartModel(load_ml_data(IL_SIMS, depth=True, steamer=True),
                            name="ml_il_sim_depth_steamer")
+
+
+def make_ml_il_sim_depth_intl_model():
+    """`ml_il_sim_depth` with foreign professionals' first season on their MLB deal from their
+    contract (bucco.models.ml.international). From 2012."""
+    from bucco.models.depth_chart_model import DepthChartModel
+    from bucco.models.player_inputs import IL_SIMS
+
+    return DepthChartModel(load_ml_data(IL_SIMS, depth=True, international=True),
+                           name="ml_il_sim_depth_intl")

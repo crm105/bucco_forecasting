@@ -4,6 +4,7 @@ from bucco.models.base import SeasonForecaster
 from bucco.models.blend import BlendModel, make_blend_optimized_model
 from bucco.models.depth_chart_model import DepthChartModel, PlayerData
 from bucco.models.ml.projections import (
+    make_ml_il_sim_depth_intl_model,
     make_ml_il_sim_depth_model,
     make_ml_il_sim_depth_steamer_model,
     make_ml_il_sim_model,
@@ -47,6 +48,7 @@ REGISTRY = {
     "ml_il_sim": make_ml_il_sim_model,
     "ml_il_sim_depth": make_ml_il_sim_depth_model,
     "ml_il_sim_depth_steamer": make_ml_il_sim_depth_steamer_model,
+    "ml_il_sim_depth_intl": make_ml_il_sim_depth_intl_model,
 }
 
 # The model we stand behind: the default for `bucco report`. Chosen, not ranked: on the wins
@@ -79,6 +81,7 @@ __all__ = [
     "make_marcel_parkfit_model",
     "make_marcel_parkfit_optimized_model",
     "make_marcel_staff_optimized_model",
+    "make_ml_il_sim_depth_intl_model",
     "make_ml_il_sim_depth_model",
     "make_ml_il_sim_depth_steamer_model",
     "make_ml_il_sim_model",
