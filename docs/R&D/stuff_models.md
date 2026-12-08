@@ -177,7 +177,7 @@ Triple-A has a few more tracked seasons. The data stays in the cache.
 
 ## Future work: what the stuff model predicts, and sequencing
 
-Parked for a later date (2026-12-04). Pitch parts were tried 2026-12-06 (below); sequencing has not been.
+Parked for a later date (2026-12-04). Pitch parts were tried 2026-12-06 (below); sequencing has not been. The plan from here (2026-12-07) is [towards_better_stuff_model.md](towards_better_stuff_model.md).
 
 ### Predict the parts of a pitch's value, not run value directly
 
