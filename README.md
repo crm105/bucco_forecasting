@@ -2,7 +2,7 @@
 
 A hobby project to forecast the Pittsburgh Pirates' regular season record before Opening Day.
 
-The project started out predicting the outcome of individual Pirates games. That version is archived in [legacy/](legacy/). The current goal is a full-season forecast, starting with the 2027 season.
+The project started out predicting the outcome of individual Pirates games; that version is kept at the git tag `pre-cleanup` (folder `legacy/`). The current goal is a full-season forecast, starting with the 2027 season.
 
 ## What the forecast will look like
 
@@ -67,10 +67,13 @@ Data that can be downloaded again isn't stored in the repo. Instead, each source
 ## Status
 
 - [x] Plan written
-- [x] Old per-game model archived in [legacy/](legacy/)
-- [ ] Set up the new project layout and load historical team records
-- [ ] Build the testing setup and the first simple models
+- [x] Old per-game model archived (git tag `pre-cleanup`)
+- [x] Set up the new project layout and load historical team records
+- [x] Build the testing setup and the first simple models
+- [x] Own player projections: learned hitter, pitcher and injured-list models, lineups and staffs re-optimized over simulated injured-list draws (`ml_il_sim_depth`, the production model; Steamer through the same lineup optimizer is the benchmark)
 - [ ] Publish a first 2027 forecast before Opening Day
+
+On 2026-12-08 everything outside the production model, its benchmarks and their checks was removed: the Marcel, ZiPS, depth-chart and blended models, experiment switches and scripts, and unused dbt models. It is all at the git tag `pre-cleanup`; the write-ups stay in [docs/R&D](docs/R&D/).
 
 The full plan, including goals, data rules, risks and decisions made so far, is in [docs/planning](docs/planning/img/Bucco%20Forecasting%20Season%20Win%20Model%20Plan.md).
 
