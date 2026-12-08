@@ -1,4 +1,4 @@
-"""Learned pitcher rates and innings, from history alone (no Marcel inputs).
+"""Learned pitcher rates and innings, from history alone.
 
 Two models, fitted walk-forward and tuned per target season (bucco.models.ml.core), on the dbt
 feature tables (bucco.models.ml.features: marts.ml_pitcher_features and Statcast):
@@ -24,13 +24,10 @@ last season's second half, and Statcast (contact against, whiff and chase rates,
 spin and break; three seasons, their average and the latest change; from 2016). In production
 the rate model takes the pitch-parts grades in place of Statcast (PRODUCTION_EXTRA).
 
-`marcel=True` adds Marcel's rate, WAR per 180 innings, start share and our pipeline's innings
-(baseline innings x availability) as inputs (MARCEL), for comparison only.
-
-`fit_and_save` (`bucco fit-ml --targets pitchers`) saves predictions to PREDICTIONS_OWN; `apply`
-swaps learned innings and rates into Marcel's pitcher projections for the marcel_ml_* models,
-which read PREDICTIONS (the Marcel-input fit they were built on). See
-docs/R&D/ml_without_marcel.md.
+`fit_and_save` (`bucco fit-ml --targets pitchers`) saves predictions to PREDICTIONS_OWN. The
+Marcel-input fits, arsenal inputs, framing, team offense and the parts and role rate modes were
+experiments, retired with the git tag `pre-cleanup` (docs/R&D/ml_without_marcel.md,
+docs/R&D/stuff_models.md).
 """
 
 from __future__ import annotations
@@ -55,8 +52,6 @@ from bucco.models.ml.core import (
 
 log = logging.getLogger(__name__)
 
-PREDICTIONS = {"mlb": CACHE_DIR / "derived" / "ml_pitchers.parquet",
-               "mlb_org": CACHE_DIR / "derived" / "ml_pitchers_org.parquet"}
 PREDICTIONS_OWN = CACHE_DIR / "derived" / "ml_pitchers_own.parquet"
 FIRST_PREDICTED = 2012          # first season with learned values
 FIRST_TRAIN = {"innings": 2009, "rate": 2004}
@@ -64,47 +59,35 @@ MIN_RATE_IP = 30.0              # the old training cut, still reported as a scor
 SP_SHARE = 0.5                  # average start share that makes a starter in roster context
 CONTEXT = ["ctx_q", "ctx_rank_team", "ctx_sp", "ctx_rot_rank", "ctx_n_sp", "ctx_rp_rank",
            "ctx_n_rp", "ctx_role_share", "ctx_team_role", "ctx_gap5", "ctx_rot_role"]
-MARCEL = ["marcel_fip9", "marcel_war180", "start_share", "pipe"]
 RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-EXTRA = ("framing", "org_error", "staff", "staff_ip", "recent_form", "team_offense",
-         "pitch_parts")  # optional, for experiments
-# the optional inputs in the production fit, adopted 2026-12-04: staff context (team pitching
-# WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins tied; docs/R&D/staff_effect.md)
-# and late-season stuff (rate RMSE 0.7868 to 0.7862, a tie, kept so better stuff grades carry
-# through; docs/R&D/stuff_models.md). recent_form needs pitch_value v2's per-pitch grades.
-# pitch_parts, adopted 2026-12-06: the pitch-parts grades in place of the raw Statcast inputs in
-# the rate model (373 to 244 inputs; rate RMSE 2016-26 0.7910 to 0.7915, a tie, kept for the
-# smaller fit and so better grades carry through; docs/R&D/stuff_models.md). The innings model
-# keeps the Statcast inputs and does not take the grades.
-PRODUCTION_EXTRA = ("org_error", "staff_ip", "recent_form", "pitch_parts")
+# Optional input groups, adopted into the production fit: staff context, org_error and staff_ip,
+# 2026-12-04 (team pitching WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins
+# tied; docs/R&D/staff_effect.md); late-season stuff, recent_form, 2026-12-04 (rate RMSE 0.7868
+# to 0.7862, a tie, kept so better stuff grades carry through; docs/R&D/stuff_models.md), which
+# needs pitch_value v2's per-pitch grades; pitch_parts, 2026-12-06: the pitch-parts grades in
+# place of the raw Statcast inputs in the rate model (373 to 244 inputs; rate RMSE 2016-26
+# 0.7910 to 0.7915, a tie, kept for the smaller fit and so better grades carry through). The
+# innings model keeps the Statcast inputs and does not take the grades. A fit can leave any of
+# them out (`extra`) to test it.
+EXTRA = ("org_error", "staff_ip", "recent_form", "pitch_parts")
+PRODUCTION_EXTRA = EXTRA
 RATE_ONLY = ("pitch_parts",)    # extra groups the innings model does not take
-# How the rate model is fitted (`rate_mode`), for experiments (docs/R&D/calibration.md):
-# "single", one model of runs per 9; "parts", one model per FIP part (PARTS: strikeout, walk,
-# home-run and other runs per 9, park-neutral, which sum to the target) with the predictions
-# summed; "role", separate models for starters (avg3_gs_share SP_SHARE+) and the rest;
-# "parts_role", both.
-RATE_MODES = ("single", "parts", "role", "parts_role")
-PARTS = ("k", "bb", "hr", "other")
 
 
 def extra_names(extra=()) -> list[str]:
-    """The inputs of the optional groups in `extra` (EXTRA): "framing", catcher framing
-    (bucco.models.ml.framing); "org_error", "staff" and "staff_ip", staff context
-    (bucco.models.ml.staff); "recent_form", late-season stuff (bucco.models.ml.recent_form);
-    "team_offense", the Opening Day team's projected offense (bucco.models.ml.team_offense);
-    "pitch_parts", pitch-parts grades (bucco.models.ml.pitch_parts), which replace the raw
-    Statcast inputs in the rate model (`features`)."""
+    """The inputs of the optional groups in `extra` (EXTRA): "org_error" and "staff_ip", staff
+    context (bucco.models.ml.staff); "recent_form", late-season stuff
+    (bucco.models.ml.recent_form); "pitch_parts", pitch-parts grades (bucco.models.ml.pitch_parts),
+    which replace the raw Statcast inputs in the rate model (`features`)."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
-    from bucco.models.ml import framing, pitch_parts, recent_form, staff, team_offense
+    from bucco.models.ml import pitch_parts, recent_form, staff
 
-    out = list(framing.FEATURES) if "framing" in extra else []
-    out += list(recent_form.FEATURES) if "recent_form" in extra else []
-    out += list(team_offense.FEATURES) if "team_offense" in extra else []
+    out = list(recent_form.FEATURES) if "recent_form" in extra else []
     out += staff.names([g for g in extra if g in staff.GROUPS])
     return out + (list(pitch_parts.FEATURES) if "pitch_parts" in extra else [])
 
@@ -113,15 +96,11 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
     """season, mlbam_id and `extra_names(extra)`, or None."""
     if not extra_names(extra):
         return None
-    from bucco.models.ml import framing, pitch_parts, recent_form, staff, team_offense
+    from bucco.models.ml import pitch_parts, recent_form, staff
 
     frames = []
-    if "framing" in extra:
-        frames.append(framing.features())
     if "recent_form" in extra:
         frames.append(recent_form.features())
-    if "team_offense" in extra:
-        frames.append(team_offense.features())
     groups = [g for g in extra if g in staff.GROUPS]
     if groups:
         frames.append(staff.features(groups))
@@ -133,45 +112,29 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
     return out
 
 
-def features(model: str, marcel: bool = False, stuff=(), extra=()) -> list[str]:
-    """Inputs of "rate" or "innings", with Marcel's (MARCEL; rate: his rate and start share) if
-    `marcel`, the arsenal inputs named in `stuff` (features.STUFF) and the optional inputs in
-    `extra` (EXTRA). With "pitch_parts", the rate model drops the raw Statcast inputs
-    (features.statcast("pitcher")); the innings model takes neither change (RATE_ONLY)."""
+def features(model: str, extra=()) -> list[str]:
+    """Inputs of "rate" or "innings", with the optional inputs in `extra` (EXTRA). With
+    "pitch_parts", the rate model drops the raw Statcast inputs (features.statcast("pitcher"));
+    the innings model takes neither change (RATE_ONLY)."""
     if model == "rate":
         drop = set(fx.statcast("pitcher")) if "pitch_parts" in extra else set()
         base = [c for c in RATE_FEATURES if c not in drop]
     else:
         base = INNINGS_FEATURES
         extra = tuple(g for g in extra if g not in RATE_ONLY)
-    more = (["marcel_fip9", "start_share"] if model == "rate" else MARCEL) if marcel else []
-    return base + more + fx.stuff_features(stuff) + extra_names(extra)
+    return base + extra_names(extra)
 
 
-def marcel_inputs(path=DUCKDB_PATH) -> pd.DataFrame:
-    """season, mlbam_id and MARCEL, from marcel_staff_optimized's pitcher projections."""
-    from bucco.models.player_inputs import marcel_projections, staff_projection_settings
-
-    _, p = marcel_projections(*staff_projection_settings(), path=path)
-    return pd.DataFrame({"season": p["season"], "mlbam_id": p["mlbam_id"],
-                         "marcel_fip9": p["runs_per_ip"] * 9,
-                         "marcel_war180": p["war"] / p["ip"].where(p["ip"] > 0) * 180,
-                         "start_share": p["start_share"],
-                         "pipe": p["ip"]}).drop_duplicates(["season", "mlbam_id"])
-
-
-def frames(path=DUCKDB_PATH, marcel: pd.DataFrame | None = None, stuff=(),
-           extra: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+def frames(path=DUCKDB_PATH, extra: pd.DataFrame | None = None
+           ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(rate rows: everyone in marts.ml_pitcher_features, target y = MLB runs per 9, weight vol =
     MLB innings; innings rows: pitchers on an Opening Day 40-man roster from 2009, target y = MLB
     innings (0 if none), vol = 1, with Opening Day status). Targets are unknown for the upcoming
-    season. `marcel` (`marcel_inputs`): merged in where Marcel has a projection."""
+    season. `extra` (`extra_frame`): merged in by season and player."""
     with duckdb.connect(str(path), read_only=True) as con:
         status = con.sql("select season, mlbam_id, il_group "
                          "from marts.player_preseason_status").df()
-    f = fx.load("pitcher", path, stuff)
-    if marcel is not None:
-        f = f.merge(marcel, on=["season", "mlbam_id"], how="left")
+    f = fx.load("pitcher", path)
     if extra is not None:
         f = f.merge(extra, on=["season", "mlbam_id"], how="left")
     rate = f.copy()
@@ -219,113 +182,44 @@ def innings_rows(rows: pd.DataFrame, runs9: pd.DataFrame) -> pd.DataFrame:
     return roster_context(rows)
 
 
-def _walk(train: pd.DataFrame, predict: pd.DataFrame, feats: list[str], targets,
-          centered: bool, models: dict, arch: dict[int, pd.DataFrame] | None,
-          early_stopping: bool | str = "auto") -> pd.DataFrame:
-    """walk_forward; with archetype inputs (`arch`: target season -> arsenal.by_target frame),
-    one target season at a time, its training and prediction rows given that season's
-    archetypes (fitted on the seasons before it)."""
-    if arch is None:
-        return walk_forward(train, predict, feats, targets, centered, models=models,
-                            early_stopping=early_stopping)
-    out = []
-    key = ["season", "mlbam_id"]
-    for t in targets:
-        a = arch[t]
-        tr = train[train["season"] < t].merge(a, on=key, how="left")
-        pr = predict[predict["season"] == t].merge(a, on=key, how="left")
-        out.append(walk_forward(tr, pr, feats, [t], centered, models=models,
-                                early_stopping=early_stopping))
-    return pd.concat(out, ignore_index=True)
+def _fit_rate(train, predict, feats, targets, models) -> pd.DataFrame:
+    """Rate predictions (season, mlbam_id, pred); `models` gets the fitted models (target season
+    -> model)."""
+    return walk_forward(train, predict, feats, targets, True, models=models,
+                        early_stopping=False)
 
 
-def part_targets(path=DUCKDB_PATH) -> pd.DataFrame:
-    """season, mlbam_id and y_<part> (PARTS): each part of park-neutral FIP-based runs above
-    average per 9 MLB innings that season."""
-    sums = ", ".join(f"sum({p}_runs_neutral) as {p}" for p in PARTS)
-    with duckdb.connect(str(path), read_only=True) as con:
-        x = con.sql(f"select season, mlbam_id, sum(ip) as ip, {sums} "
-                    "from marts.player_pitching_seasons group by 1, 2").df()
-    ip = x["ip"].where(x["ip"] > 0)
-    return pd.DataFrame({"season": x["season"], "mlbam_id": x["mlbam_id"],
-                         **{f"y_{p}": x[p] / ip * 9 for p in PARTS}})
-
-
-def _fit_rate(train, predict, feats, targets, models, arch, mode, path) -> pd.DataFrame:
-    """Rate predictions (season, mlbam_id, pred) by `mode` (RATE_MODES). `models` gets the
-    fitted models (target season -> model) of the single model, else keyed by part and role."""
-    if mode not in RATE_MODES:
-        raise ValueError(f"unknown rate mode {mode!r}; choose from {RATE_MODES}")
-    if mode == "single":
-        return _walk(train, predict, feats, targets, True, models, arch, early_stopping=False)
-    parts = PARTS if mode.startswith("parts") else (None,)
-    roles = ("starter", "reliever") if mode.endswith("role") else (None,)
-    if parts[0] is not None:
-        pt = part_targets(path)
-        train = train.merge(pt, on=["season", "mlbam_id"], how="left")
-
-    def starter(df):
-        return df["avg3_gs_share"].fillna(0.0) >= SP_SHARE
-
-    out = []
-    for role in roles:
-        tr = train if role is None else train[starter(train) == (role == "starter")]
-        pr = predict if role is None else predict[starter(predict) == (role == "starter")]
-        total = None
-        for part in parts:
-            log.info("Rate model: %s", " ".join(x for x in (part, role) if x))
-            rows = tr if part is None else tr.assign(y=tr[f"y_{part}"]).dropna(subset=["y"])
-            models[(part, role)] = {}
-            p = _walk(rows, pr, feats, targets, True, models[(part, role)], arch,
-                      early_stopping=False)
-            total = p if total is None else total.merge(
-                p, on=["season", "mlbam_id"], suffixes=("", "_p")).assign(
-                pred=lambda d: d["pred"] + d["pred_p"]).drop(columns="pred_p")
-        out.append(total)
-    return pd.concat(out, ignore_index=True)
-
-
-def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
-                 stuff=(), extra=PRODUCTION_EXTRA, rate_mode: str = "single",
+def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, extra=PRODUCTION_EXTRA,
                  reuse: pd.DataFrame | None = None) -> pd.DataFrame:
     """Fit both models walk-forward (rate for every season from 2009, innings from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_runs9 and ml_ip
-    (rostered pitchers) to `out` (None: don't save). `marcel`: with Marcel's inputs (MARCEL).
-    .attrs: "scores", "rows", "rate" and "models" (rate, innings: target season -> fitted
-    model). `stuff`: arsenal inputs to add (features.STUFF); archetypes are fitted per target
-    season (`_walk`). `extra`: optional inputs (EXTRA); the production fit's by default.
-    `reuse`: rate walk-forward predictions (season, mlbam_id, pred) made with these exact
-    settings, kept for their seasons instead of refitted (not the upcoming one)."""
-    rate, inn = frames(path, marcel_inputs(path) if marcel else None, stuff, extra_frame(extra))
+    (rostered pitchers) to `out` (None: don't save). .attrs: "scores", "rows", "rate" and
+    "models" (rate, innings: target season -> fitted model). `extra`: optional inputs (EXTRA);
+    the production fit's by default. `reuse`: rate walk-forward predictions (season, mlbam_id,
+    pred) made with these exact settings, kept for their seasons instead of refitted (not the
+    upcoming one)."""
+    rate, inn = frames(path, extra_frame(extra))
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN["innings"], upcoming + 1) if t not in SHORTENED]
     targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
     rate_train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] > 0)
                       & rate["y"].notna()]
-    arch = None
-    if "archetypes" in stuff:
-        from bucco.models.ml import arsenal
-
-        log.info("Fitting arsenal archetypes for each target season")
-        arch = arsenal.by_target(rate_targets, path)
     log.info("Fitting pitcher rates")
     models = {"rate": {}, "innings": {}}
     kept = reuse[reuse["season"].isin(rate_targets) & (reuse["season"] < upcoming)] \
         if reuse is not None else reuse
     fit_targets = [t for t in rate_targets if kept is None or t not in set(kept["season"])]
-    runs9 = _fit_rate(rate_train, rate, features("rate", marcel, stuff, extra), fit_targets,
-                      models["rate"], arch, rate_mode, path)
+    runs9 = _fit_rate(rate_train, rate, features("rate", extra), fit_targets, models["rate"])
     if kept is not None:
         runs9 = pd.concat([kept[["season", "mlbam_id", "pred"]], runs9], ignore_index=True)
     inn = innings_rows(inn, runs9)
     log.info("Fitting pitcher innings")
-    ip = _walk(inn[inn["y"].notna()], inn, features("innings", marcel, stuff, extra), targets,
-               False, models["innings"], arch)
+    ip = walk_forward(inn[inn["y"].notna()], inn, features("innings", extra), targets, False,
+                      models=models["innings"])
     ip["pred"] = ip["pred"].clip(lower=0.0)
     scored = rate[(rate["vol"] >= MIN_RATE_IP) & (rate["season"] >= FIRST_PREDICTED)]
-    scores = {"rate": score(runs9, scored, centered=True,
-                            baseline="marcel_fip9" if marcel else None),
-              "innings": score(ip, inn, centered=False, baseline="pipe" if marcel else None)}
+    scores = {"rate": score(runs9, scored, centered=True),
+              "innings": score(ip, inn, centered=False)}
     preds = runs9[runs9["season"] >= FIRST_PREDICTED].rename(columns={"pred": "ml_runs9"}).merge(
         ip.rename(columns={"pred": "ml_ip"}), on=["season", "mlbam_id"], how="outer")
     if out is not None:
@@ -336,7 +230,7 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN, marcel: bool = False,
         if out == PREDICTIONS_OWN:      # for players placed on a team (bucco.models.ml.signings)
             from bucco.models.ml import signings
             signings.save_model("pitcher", upcoming, models["innings"][upcoming])
-            if rate_mode == "single" and upcoming in models["rate"]:
+            if upcoming in models["rate"]:
                 save_upcoming("pitcher_rate", upcoming, models["rate"][upcoming])
     preds.attrs.update(scores=scores, rows=inn, rate=rate, models=models)
     return preds
@@ -350,7 +244,7 @@ def refresh_upcoming(path=DUCKDB_PATH, out=PREDICTIONS_OWN) -> pd.DataFrame:
     upcoming season's rows of `out` and its rate_all file; returns them."""
     from bucco.models.ml import signings
 
-    rate, inn = frames(path, None, (), extra_frame(PRODUCTION_EXTRA))
+    rate, inn = frames(path, extra_frame(PRODUCTION_EXTRA))
     upcoming = int(rate["season"].max())
     model = load_upcoming("pitcher_rate", upcoming)
     if model is None:
@@ -358,8 +252,7 @@ def refresh_upcoming(path=DUCKDB_PATH, out=PREDICTIONS_OWN) -> pd.DataFrame:
         train = rate[(rate["season"] >= FIRST_TRAIN["rate"]) & (rate["vol"] > 0)
                      & rate["y"].notna()]
         models: dict = {}
-        _fit_rate(train, rate, features("rate", extra=PRODUCTION_EXTRA), [upcoming], models,
-                  None, "single", path)
+        _fit_rate(train, rate, features("rate", PRODUCTION_EXTRA), [upcoming], models)
         model = models[upcoming]
         save_upcoming("pitcher_rate", upcoming, model)
     saved = signings.load_model("pitcher")
@@ -382,8 +275,7 @@ def refresh_upcoming(path=DUCKDB_PATH, out=PREDICTIONS_OWN) -> pd.DataFrame:
     return preds
 
 
-def load_predictions(roster_source: str = "mlb", path=None) -> pd.DataFrame:
-    path = path or PREDICTIONS[roster_source]
+def load_predictions(path=PREDICTIONS_OWN) -> pd.DataFrame:
     if not path.exists():
         raise RuntimeError(f"{path} not found. Run `bucco fit-ml --targets pitchers` first.")
     return pd.read_parquet(path)
@@ -395,25 +287,3 @@ def load_rate_all(path=PREDICTIONS_OWN) -> pd.DataFrame:
     if not p.exists():
         raise RuntimeError(f"{p} not found. Run `bucco fit-ml --targets pitchers` first.")
     return pd.read_parquet(p)
-
-
-def apply(pitchers: pd.DataFrame, preds: pd.DataFrame) -> pd.DataFrame:
-    """Marcel pitcher projections with the learned innings (ml_ip) and rates (ml_runs9) where there
-    are any: runs, WAR and starts follow; the replacement level stays by start share."""
-    p = pitchers.merge(preds[["season", "mlbam_id", "ml_ip", "ml_runs9"]]
-                       .drop_duplicates(["season", "mlbam_id"]),
-                       on=["season", "mlbam_id"], how="left")
-    new_ip = p["ml_ip"].fillna(p["ip"])
-    f = (new_ip / p["ip"].where(p["ip"] > 0)).fillna(0.0)
-    old_rate = p["runs_per_ip"].copy()
-    p["runs_per_ip"] = p["ml_runs9"].div(9).fillna(old_rate)
-    p["gs"] = p["gs"] * f
-    if "bf" in p:
-        p["bf"] = p["bf"] * f
-    p["ip"] = new_ip
-    p["runs"] = p["runs_per_ip"] * p["ip"]
-    rep = p["rp_rep_per_ip"] + (p["sp_rep_per_ip"] - p["rp_rep_per_ip"]) * p["start_share"]
-    p["war"] = (p["runs"] + rep * p["ip"]) / p["runs_per_win"]
-    if "fip" in p:                       # FIP moves opposite to runs above average
-        p["fip"] = p["fip"] - 9 * (p["runs_per_ip"] - old_rate)
-    return p.drop(columns=["ml_ip", "ml_runs9"])

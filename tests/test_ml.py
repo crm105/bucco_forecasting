@@ -17,16 +17,6 @@ def _pitchers():
                          "war": [2.4, 0.2], "fip": [3.5, 4.2]})
 
 
-def test_apply_swaps_innings_and_rate_and_keeps_the_rest():
-    preds = pd.DataFrame({"season": [2024], "mlbam_id": [1], "ml_ip": [150.0], "ml_runs9": [1.8]})
-    out = mlp.apply(_pitchers(), preds).set_index("mlbam_id")
-    assert out.loc[1, "ip"] == 150.0 and out.loc[1, "gs"] == pytest.approx(30.0)
-    assert out.loc[1, "runs_per_ip"] == pytest.approx(0.2)
-    assert out.loc[1, "war"] == pytest.approx((0.2 * 150 + 0.14 * 150) / 10)
-    assert out.loc[1, "fip"] == pytest.approx(3.5 - 0.9)
-    assert out.loc[2, "ip"] == 50.0 and out.loc[2, "war"] == pytest.approx(0.2)   # no prediction
-
-
 def test_walk_forward_never_sees_the_target_season(tmp_path):
     rng = np.random.default_rng(0)
     rows = []
@@ -53,29 +43,10 @@ def test_opening_day_flags_minor_leaguers_off_the_40_man():
     assert out.loc[3, ["od_il_60", "od_il_short", "prev_on_40"]].tolist() == [0.0, 0.0, 0.0]
 
 
-def test_own_predictions_do_not_overwrite_the_marcel_input_fits():
-    assert mlp.PREDICTIONS_OWN not in set(mlp.PREDICTIONS.values())
-    assert mlh.PREDICTIONS_OWN != mlh.PREDICTIONS
-
-
-def test_no_model_input_is_a_projection_unless_asked():
+def test_no_model_input_is_a_projection():
     for feats in (mlh.features("offense"), mlh.features("PA"), mlp.features("rate"),
                   mlp.features("innings")):
         assert not [c for c in feats if c.startswith("marcel") or c in ("pipe", "start_share")]
-    assert set(mlh.MARCEL) <= set(mlh.features("PA", marcel=True))
-    assert set(mlp.MARCEL) <= set(mlp.features("innings", marcel=True))
-
-
-def test_hitter_pa_scales_offense_defense_and_war_and_keeps_unpredicted_rows():
-    b = pd.DataFrame({"season": [2024, 2024], "mlbam_id": [1, 2], "pa": [600.0, 300.0],
-                      "off_runs": [12.0, -3.0], "def_runs": [3.0, 1.0], "bsr": [1.0, 0.0],
-                      "war": [3.0, 0.5]})
-    preds = pd.DataFrame({"season": [2024], "mlbam_id": [1], "ml_pa": [450.0]})
-    out = mlh.apply(b, preds).set_index("mlbam_id")
-    assert out.loc[1, "pa"] == 450.0
-    assert out.loc[1, ["off_runs", "def_runs", "bsr", "war"]].tolist() == \
-        pytest.approx([9.0, 2.25, 0.75, 2.25])                 # rates unchanged
-    assert out.loc[2, ["pa", "off_runs", "def_runs", "bsr", "war"]].tolist() == [300.0, -3.0, 1.0, 0.0, 0.5]
 
 
 def test_score_compares_model_and_baseline_on_completed_seasons():
@@ -123,17 +94,6 @@ def test_pitcher_roster_context_ranks_the_rotation_and_the_fifth_starter_gap():
     assert out.loc[5, "ctx_gap5"] == pytest.approx(-0.5)
     assert out.loc[6, "ctx_rp_rank"] == 1.0 and np.isnan(out.loc[6, "ctx_rot_rank"])
     assert out.loc[0, "ctx_n_sp"] == 6 and out.loc[0, "ctx_rot_role"] == pytest.approx(900.0)
-
-
-def test_learned_offense_replaces_marcels_rate_and_moves_war():
-    b = pd.DataFrame({"season": [2024, 2024], "mlbam_id": [1, 2], "pa": [600.0, 300.0],
-                      "off_runs": [12.0, -3.0], "def_runs": [3.0, 1.0], "war": [3.0, 0.5]})
-    preds = pd.DataFrame({"season": [2024], "mlbam_id": [1], "ml_pa": [450.0],
-                          "ml_off600": [20.0]})
-    out = mlh.apply(b, preds, runs_per_win=pd.Series({2024: 10.0})).set_index("mlbam_id")
-    assert out.loc[1, "off_runs"] == pytest.approx(15.0)        # 20 per 600 at 450 PA
-    assert out.loc[1, "war"] == pytest.approx(2.25 + (15.0 - 9.0) / 10.0)
-    assert out.loc[2, ["off_runs", "war"]].tolist() == [-3.0, 0.5]
 
 
 def test_new_bats_get_the_pa_earlier_seasons_say_the_model_misses():

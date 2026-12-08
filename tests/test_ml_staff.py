@@ -37,11 +37,6 @@ def test_team_move_codes():
     assert m.to_dict() == {1: 0.0, 2: 1.0, 3: 2.0}
 
 
-def test_staff_groups_are_extra_inputs():
-    assert pitchers.extra_names(("org_error", "staff")) == ["org_err9", "team_move", "staff9"]
-    assert pitchers.features("rate", extra=("staff",))[-2:] == ["staff9", "team_move"]
-
-
 def test_staff_rate_named_column_and_staff_ip_group():
     od = pd.DataFrame({"season": 2022, "mlbam_id": [1, 2], "od_team_id": 5, "on_od_40": True,
                        "w": [0.0, 60.0]})

@@ -238,9 +238,9 @@ def _fit_ml(args: argparse.Namespace) -> None:
     from bucco.models.ml import report as mlr
 
     if args.upcoming:
-        if args.marcel or args.no_save:
+        if args.no_save:
             raise ValueError("--upcoming refreshes the saved production predictions; "
-                             "it takes neither --marcel nor --no-save")
+                             "it does not take --no-save")
         for family, module in (("pitchers", pitchers), ("hitters", hitters),
                                ("injuries", injuries)):    # injuries read the other two
             if family in args.targets:
@@ -266,8 +266,7 @@ def _fit_ml(args: argparse.Namespace) -> None:
     for family, module in (("pitchers", pitchers), ("hitters", hitters)):
         if family not in args.targets:
             continue
-        preds = module.fit_and_save(out=None if args.no_save else module.PREDICTIONS_OWN,
-                                    marcel=args.marcel)
+        preds = module.fit_and_save(out=None if args.no_save else module.PREDICTIONS_OWN)
         pt, _, rate_model, _, _, kind = mlr.FAMILIES[family]
         time_t, rate_t, cut_t = mlr.compare_to_production(family, preds, weights[kind],
                                                           prod=prods[family])
@@ -290,8 +289,7 @@ def _fit_ml(args: argparse.Namespace) -> None:
             print(f"Saved {len(preds)} {family[:-1]} predictions, {preds['season'].min()}-"
                   f"{preds['season'].max()}, to {module.PREDICTIONS_OWN}")
     if "injuries" in args.targets:
-        preds = injuries.fit_and_save(out=None if args.no_save else injuries.PREDICTIONS_OWN,
-                                      marcel=args.marcel)
+        preds = injuries.fit_and_save(out=None if args.no_save else injuries.PREDICTIONS_OWN)
         for kind, table in preds.attrs["scores"].items():
             print(f"{kind.capitalize()} injured-list time (holdout; base: earlier seasons' bin "
                   "shares; last: last season's days):")
@@ -543,8 +541,6 @@ def main(argv: list[str] | None = None) -> None:
                           "injury simulation)")
     fml.add_argument("--no-save", action="store_true",
                      help="score only; keep the saved predictions")
-    fml.add_argument("--marcel", action="store_true",
-                     help="add Marcel's projection as an input (for comparison only)")
     fml.add_argument("--upcoming", action="store_true",
                      help="no refit: redo only the upcoming season's predictions with the "
                           "saved models, after new rosters or inputs (minutes)")
