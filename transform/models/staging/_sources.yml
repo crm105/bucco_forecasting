@@ -320,48 +320,12 @@ sources:
         columns:
           - name: mlbam_id
             description: MLB Advanced Media player id (Savant's id).
-      - name: arsenal
-        description: >
-          Pitch arsenals by season and pitcher, from 2015: usage, speed, spin and break for ten
-          pitch types, and arm angle from 2020.
-        meta:
-          external_location: "read_parquet('{{ env_var('BUCCO_DATA_DIR', '../data') }}/cache/savant/arsenal/*.parquet')"
-        columns:
-          - name: mlbam_id
-            description: MLB Advanced Media player id (Savant's player_id).
-
   - name: manual_projections
     description: >
-      Preseason win projections and betting win totals collected by hand. Cannot be
-      downloaded again, so the source CSVs (data/manual/projections) and the combined file
-      are kept in git. Saved by `bucco extract projections`, which checks the files first.
+      Player projection files (Steamer, ZiPS) downloaded by hand from FanGraphs into
+      data/manual/projections. Saved by `bucco extract player-projections`, which checks the
+      files first.
     tables:
-      - name: preseason_projections
-        description: >
-          One row per team per projection set. A set is one source's numbers as of one date.
-          The table is empty until projection CSVs are added.
-        meta:
-          external_location: "read_parquet('{{ env_var('BUCCO_DATA_DIR', '../data') }}/snapshots/preseason_projections.parquet')"
-        columns:
-          - name: season
-            description: Season being projected.
-          - name: source
-            description: Lowercase name of where the numbers came from, e.g. `steamer`.
-          - name: kind
-            description: "`projection` for a model forecast, `market` for a betting win total."
-          - name: as_of_date
-            description: Date the numbers were published or captured (text, `YYYY-MM-DD`).
-          - name: team_id
-            description: MLB team id, resolved from the abbreviation in the input file.
-          - name: projected_wins
-            description: Projected wins over a 162-game season. Betting totals can be fractional.
-          - name: source_url
-            description: Where the numbers came from, if recorded.
-          - name: notes
-            description: Free-text notes from the input file.
-          - name: source_file
-            description: Name of the CSV the row came from.
-
       - name: player_projections
         description: >
           One row per player per projection file: a source (e.g. `zips`), a player type

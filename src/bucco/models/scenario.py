@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from bucco.extract.projections import INPUT_DIR
+from bucco.extract.player_projections import INPUT_DIR
 from bucco.models import lineup_optimizer as lo
 
 REPLACEMENT = "replacement level"

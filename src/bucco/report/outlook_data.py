@@ -24,7 +24,7 @@ import pandas as pd
 
 from bucco.config import DUCKDB_PATH
 from bucco.evaluate.metrics import Z_80
-from bucco.extract.projections import INPUT_DIR
+from bucco.extract.player_projections import INPUT_DIR
 from bucco.models import FRONTIER
 from bucco.models import lineup_optimizer as lo
 from bucco.models import player_value as pv

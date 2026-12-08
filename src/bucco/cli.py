@@ -16,7 +16,6 @@
     bucco extract mlb-minor-pitching [--seasons 2024 2025] [--refresh]
     bucco extract mlb-minor-affiliates [--seasons 2024 2025] [--refresh]
     bucco extract mlb-il-transactions [--seasons 2024 2025] [--refresh]
-    bucco extract projections
     bucco extract player-projections
     bucco extract all
     bucco build [dbt arguments]      (default: dbt deps, then dbt build)
@@ -56,7 +55,6 @@ from bucco.extract import (
     mlb_rosters,
     mlb_transactions,
     player_projections,
-    projections,
     savant,
     savant_pitches,
 )
@@ -114,18 +112,9 @@ def _extract(args: argparse.Namespace) -> None:
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
         savant.extract_fielding(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
-        savant.extract_arsenal(
-            seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
     if args.target == "savant-pitches":            # large; not part of "all"
         savant_pitches.extract_pitches(
             seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
-    if args.target == "savant-minor-pitches":      # large; not part of "all"
-        from bucco.extract import savant_minor_pitches
-
-        savant_minor_pitches.extract_minor_pitches(
-            seasons=getattr(args, "seasons", None), refresh=getattr(args, "refresh", False))
-    if args.target in ("projections", "all"):
-        projections.extract_projections()
     if args.target in ("player-projections", "all"):
         player_projections.extract_player_projections()
 
@@ -370,8 +359,8 @@ def main(argv: list[str] | None = None) -> None:
     splits.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     sav = targets.add_parser("savant",
                              help="Statcast season leaderboards from Baseball Savant: contact "
-                                  "quality, plate discipline, sprint and pitch speed, pitch "
-                                  "arsenals (from 2015) and fielding run value (from 2016)")
+                                  "quality, plate discipline, sprint and pitch speed (from "
+                                  "2015) and fielding run value (from 2016)")
     sav.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     sav.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     pitches = targets.add_parser("savant-pitches",
@@ -379,12 +368,6 @@ def main(argv: list[str] | None = None) -> None:
                                       "request per day (about 100 MB a season; not in 'all')")
     pitches.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     pitches.add_argument("--refresh", action="store_true", help="fetch again even if saved")
-    mpitches = targets.add_parser("savant-minor-pitches",
-                                  help="minor-league Statcast pitch-by-pitch data from Baseball "
-                                       "Savant: Triple-A and Single-A Florida State League, from "
-                                       "2021 (not in 'all')")
-    mpitches.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
-    mpitches.add_argument("--refresh", action="store_true", help="fetch again even if saved")
     psplits = targets.add_parser("mlb-player-splits",
                                  help="players' home/road and batter-side splits, for park "
                                       "factors by side (three requests per season)")
@@ -425,7 +408,6 @@ def main(argv: list[str] | None = None) -> None:
                                    "by season (one request per season)")
     maff.add_argument("--seasons", type=int, nargs="*", help="only these seasons")
     maff.add_argument("--refresh", action="store_true", help="fetch again even if saved")
-    targets.add_parser("projections", help="check and save hand-collected projections")
     targets.add_parser("player-projections",
                        help="check and save hand-downloaded player projections (ZiPS etc.)")
     targets.add_parser("all", help="all of the above")

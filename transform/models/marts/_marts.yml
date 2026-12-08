@@ -129,44 +129,6 @@ models:
       - name: prior_made_playoffs
         description: True if the team made the playoffs in the prior season.
 
-  - name: external_projections
-    description: >
-      Hand-collected preseason win projections and betting win totals, with Opening Day and
-      days-before-Opening-Day attached. Feeds model step 2 (blend of public forecasts). Empty
-      until projection CSVs are added to data/manual/projections.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          combination_of_columns: [season, source, as_of_date, team_id]
-    columns:
-      - name: season
-        description: Season being projected.
-        data_tests: [not_null]
-      - name: team_id
-        description: '{{ doc("team_id") }}'
-        data_tests: [not_null]
-      - name: team_abbr
-        description: Current team abbreviation, e.g. `PIT`.
-      - name: source
-        description: Lowercase name of where the numbers came from, e.g. `steamer`.
-      - name: kind
-        description: "`projection` for a model forecast, `market` for a betting win total."
-      - name: as_of_date
-        description: '{{ doc("as_of_date") }}'
-      - name: opening_day
-        description: Opening Day of the projected season. Null if the calendar has no entry.
-      - name: days_before_opening_day
-        description: >
-          Days between the projection date and Opening Day. Never negative (see
-          assert_projections_published_before_opening_day).
-      - name: projected_wins
-        description: Projected wins over a 162-game season. Betting totals can be fractional.
-      - name: projected_win_pct
-        description: Projected wins divided by 162. The scale models predict on.
-      - name: source_url
-        description: Where the numbers came from, if recorded.
-      - name: notes
-        description: Free-text notes from the input file.
-
   - name: player_projections
     description: >
       Hand-downloaded player projections with the current team abbreviation and Opening Day
@@ -214,49 +176,6 @@ models:
         description: Projected plate appearances. Null for pitchers.
       - name: innings_pitched
         description: Projected innings pitched. Null for batters.
-
-  - name: player_positions
-    description: >
-      Each player's listed position for a season, determined from the PRIOR season. A row for
-      season S describes where the player played in S - 1, so it can be used to forecast S
-      without peeking at S. One row per player who played in the majors in S - 1; a player
-      with no row (a rookie or minor leaguer) has no prior-season position yet. The newest rows
-      are for the season after the latest completed one, which is the season being forecast.
-      Feeds the depth chart logic (catcher and designated-hitter slots, starters and
-      relievers). See `int__player_season_positions` for how positions are chosen.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          combination_of_columns: [season, mlbam_id]
-    columns:
-      - name: season
-        description: Season being forecast. The position comes from the season before it.
-        data_tests: [not_null]
-      - name: prior_season
-        description: The season the position was taken from. Always `season - 1`.
-        data_tests: [not_null]
-      - name: mlbam_id
-        description: MLB Advanced Media player id, the key that matches the ZiPS files.
-        data_tests: [not_null]
-      - name: player_name
-        description: Player name as the API wrote it.
-      - name: primary_position
-        description: Position with the most games in the prior season.
-        data_tests:
-          - accepted_values:
-              values: ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH']
-      - name: position_group
-        description: "`C`, `IF`, `OF`, `DH`, `SP` or `RP`."
-        data_tests:
-          - accepted_values:
-              values: ['C', 'IF', 'OF', 'DH', 'SP', 'RP']
-      - name: primary_games
-        description: Games at the primary position in the prior season.
-      - name: primary_share
-        description: Share of the prior season's position games spent at the primary position.
-      - name: positions_played
-        description: Number of different positions played in the prior season.
-      - name: is_two_way
-        description: Pitched and played elsewhere a meaningful amount in the prior season.
 
   - name: minor_batting_seasons
     description: >
@@ -584,23 +503,6 @@ models:
       - name: is_upcoming_season
         description: True for the season after the last completed one; its target_ columns are null.
 
-  - name: pitcher_projection_frame
-    description: >
-      Fitting and forecasting table for our own pitcher projections, laid out like
-      batter_projection_frame (`y1_*` to `y3_*` inputs, `target_*` outcomes).
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          combination_of_columns: [season, mlbam_id]
-    columns:
-      - name: season
-        description: Target season (the one being forecast).
-        data_tests: [not_null]
-      - name: mlbam_id
-        description: MLB Advanced Media player id.
-        data_tests: [not_null]
-      - name: age
-        description: Baseball age in the target season.
-
   - name: park_factors_by_side
     description: >
       Park factors for left-side (`L`) and right-side (`R`) batters: the park_factors value
@@ -775,24 +677,3 @@ models:
       - name: season
         description: Target season.
         data_tests: [not_null]
-
-  - name: ml_arsenal_features
-    description: >
-      Pitch-group arsenal inputs for the pitcher models, one row per target season and pitcher:
-      each group's (fastball, breaking, offspeed) usage share and its speed, spin and movement
-      against the season's pitches of that group, breaking and offspeed gaps from the primary
-      fastball, arm angle and number of pitch types; last season and the one before (ar1_,
-      ar2_), the PA-weighted three-season average (aravg_), the change (ard_) and a shrunk
-      5/4/3 average (ars300_). From target season 2016.
-    data_tests:
-      - dbt_utils.unique_combination_of_columns:
-          combination_of_columns: [season, mlbam_id]
-    columns:
-      - name: season
-        description: Target season.
-        data_tests: [not_null]
-      - name: aravg_fb_use
-        data_tests:
-          - dbt_utils.accepted_range:
-              min_value: 0
-              max_value: 1.01      # Savant's usages are rounded

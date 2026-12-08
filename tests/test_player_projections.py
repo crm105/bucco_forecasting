@@ -6,9 +6,8 @@ import pandas as pd
 import pytest
 
 from bucco.extract import player_projections as pp
-from bucco.extract.projections import PLAYER_FILE_PATTERN, load_team_lookup, read_input_files
 
-LOOKUP, _ = load_team_lookup()
+LOOKUP, _ = pp.load_team_lookup()
 TEAMS = ["PIT", "KCR", "SDP", "SFG", "TBR", "WSN", "CHW", "OAK", "ATH"] + [
     "NYY", "BOS", "LAD", "ATL", "HOU", "CHC", "STL", "MIL", "CIN", "CLE", "DET", "MIN", "SEA",
     "TEX", "TOR", "BAL", "LAA", "COL", "ARI", "PHI", "NYM", "MIA"]
@@ -30,17 +29,10 @@ def _manifest(file="zips_batters_individual_2024.csv", as_of="2024-02-01"):
 
 
 def test_file_name_pattern():
-    ok = PLAYER_FILE_PATTERN.match("zips_batters_individual_2024.csv")
+    ok = pp.PLAYER_FILE_PATTERN.match("zips_batters_individual_2024.csv")
     assert ok["source"] == "zips" and ok["kind"] == "batters" and ok["season"] == "2024"
-    assert not PLAYER_FILE_PATTERN.match("steamer_team_2024.csv")
-    assert not PLAYER_FILE_PATTERN.match("_template.csv")
-
-
-def test_team_reader_skips_player_files(tmp_path):
-    (tmp_path / "zips_batters_individual_2024.csv").write_text("Name,Team\nx,PIT\n")
-    (tmp_path / "steamer_2024.csv").write_text("season,source\n2024,steamer\n")
-    frame = read_input_files(tmp_path)
-    assert set(frame["source_file"]) == {"steamer_2024.csv"}
+    assert not pp.PLAYER_FILE_PATTERN.match("steamer_team_2024.csv")
+    assert not pp.PLAYER_FILE_PATTERN.match("_template.csv")
 
 
 def test_clean_file_passes_and_resolves_team_aliases():

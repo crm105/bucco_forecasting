@@ -2,7 +2,7 @@
 
 Each file is one source, one player type and one season, named like
 `zips_batters_individual_2024.csv` or `zips_pitchers_individual_2024.csv`, and lives in
-data/manual/projections/ next to the team-level files. FanGraphs does not put the download
+data/manual/projections/. FanGraphs does not put the download
 date in the file, so it is read from `_player_downloads.csv` in the same folder. Without a
 date the rows are still saved, but they cannot be checked against Opening Day (a warning is
 logged, and models must refuse rows with no date).
@@ -17,25 +17,23 @@ The format is described in data/manual/projections/README.md.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
 
-from bucco.config import SNAPSHOT_DIR
+from bucco.config import CACHE_DIR, MANUAL_DIR, SNAPSHOT_DIR, TEAMS_SEED
 from bucco.extract._io import record_run, write_parquet
-from bucco.extract.projections import (
-    EXPECTED_TEAMS,
-    INPUT_DIR,
-    PLAYER_FILE_PATTERN,
-    ProjectionValidationError,
-    _opening_days,
-    load_team_lookup,
-)
 
 log = logging.getLogger(__name__)
 
 SOURCE = "manual_projections"
+INPUT_DIR = MANUAL_DIR / "projections"
+SEASONS_PATH = CACHE_DIR / "mlb_api" / "seasons.parquet"
+EXPECTED_TEAMS = 30
+PLAYER_FILE_PATTERN = re.compile(
+    r"^(?P<source>[a-z0-9]+)_(?P<kind>batters|pitchers)_individual_(?P<season>\d{4})\.csv$")
 OUTPUT_PATH = SNAPSHOT_DIR / "player_projections.parquet"
 MANIFEST_NAME = "_player_downloads.csv"
 PLAYER_TYPES = {"batters": "batter", "pitchers": "pitcher"}
@@ -64,6 +62,30 @@ OUTPUT_COLUMNS = [
 NUMERIC = [c for c in OUTPUT_COLUMNS if c not in
            {"season", "source", "player_type", "as_of_date", "fangraphs_id", "mlbam_id",
             "player_name", "team_abbr", "team_id", "source_url", "notes", "source_file"}]
+
+
+class ProjectionValidationError(ValueError):
+    """Raised when the input files fail checks. The message lists every problem found."""
+
+
+def load_team_lookup(seed: Path = TEAMS_SEED) -> tuple[dict[str, int], set[int]]:
+    """Map every accepted team abbreviation (current and old) to an MLB team id."""
+    teams = pd.read_csv(seed, dtype=str, keep_default_na=False)
+    lookup: dict[str, int] = {}
+    for row in teams.itertuples():
+        names = [row.team_abbr] + [a for a in row.aliases.split("|") if a]
+        for name in names:
+            lookup[name.strip().upper()] = int(row.team_id)
+    return lookup, {int(t) for t in teams["team_id"]}
+
+
+def _opening_days() -> dict[int, date] | None:
+    if not SEASONS_PATH.exists():
+        return None
+    calendar = pd.read_parquet(SEASONS_PATH)
+    starts = pd.to_datetime(calendar["regular_season_start_date"], errors="coerce")
+    seasons = pd.to_numeric(calendar["season_id"], errors="coerce")
+    return {int(s): d.date() for s, d in zip(seasons, starts) if pd.notna(s) and pd.notna(d)}
 
 
 def player_files(directory: Path = INPUT_DIR) -> list[Path]:

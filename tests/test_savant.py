@@ -124,32 +124,3 @@ def test_a_pitcher_listed_once_per_hand_keeps_one_row_without_the_disputed_pitch
     assert len(out) == 1
     row = out.iloc[0]
     assert row["pa"] == 119 and row["sl_avg_spin"] == 2530 and pd.isna(row["sl_avg_break_x"])
-
-
-# ---- arsenals --------------------------------------------------------------------------------
-def test_parse_arsenal_renames_pitch_columns_and_blanks_unthrown_pitches():
-    from bucco.extract.savant import parse_arsenal
-    csv = ('"last_name, first_name",player_id,year,pa,arm_angle,n_ff_formatted,ff_avg_speed,'
-           'ff_avg_spin,ff_avg_break_x,ff_avg_break_z_induced,n_ch_formatted,ch_avg_speed\n'
-           '"A, B",1,2024,300,40.5,60.0,95.1,2300,-7.0,16.0,40.0,86.0\n')
-    row = parse_arsenal(csv, 2024, "now").iloc[0]
-    assert row["ff_usage"] == 60.0 and row["ff_hbreak"] == -7.0 and row["ff_ivb"] == 16.0
-    assert row["ch_speed"] == 86.0 and pd.isna(row["ch_spin"]) and pd.isna(row["sl_usage"])
-    assert row["arm_angle"] == 40.5
-
-
-def _arsenal(n=450, usage=100.0, arm=40.0):
-    from bucco.extract.savant import ARSENAL_COLUMNS
-    rows = [{c: None for c in ARSENAL_COLUMNS} | {"season": 2024, "mlbam_id": i, "pa": 150,
-            "ff_usage": usage, "arm_angle": arm} for i in range(n)]
-    return pd.DataFrame(rows)
-
-
-def test_arsenal_checks():
-    from bucco.extract.savant import validate_arsenal
-    validate_arsenal(_arsenal(), 2024)
-    validate_arsenal(_arsenal(arm=None), 2019)              # no arm angle before 2020
-    for bad, msg in ((_arsenal(n=300), "only 300"), (_arsenal(usage=None), "pitch usage"),
-                     (_arsenal(usage=60.0), "add up"), (_arsenal(arm=None), "arm angle")):
-        with pytest.raises(ValueError, match=msg):
-            validate_arsenal(bad, 2024)

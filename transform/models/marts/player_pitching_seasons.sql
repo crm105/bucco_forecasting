@@ -1,7 +1,7 @@
 {#
   What each pitcher did, one row per player per season from 2000 (all teams combined), with his
-  age and role, rate stats and an approximate value in runs and wins. This is the history our own
-  pitcher projections (rung 5b) learn from; to forecast, read pitcher_projection_frame.
+  age and role, rate stats and an approximate value in runs and wins. This is the history the
+  learned pitcher models are scored on and the staff and depth inputs read.
 
   Value is FIP-based, like FanGraphs WAR, but approximate (see league_seasons):
     fip           = (13 HR + 3 (BB + HBP) - 2 K) / IP + the season's FIP constant
