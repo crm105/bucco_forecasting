@@ -94,7 +94,7 @@ def test_healthy_players_play_their_projection_and_injured_ones_lose_time():
     hurt = np.eye(il.N_BINS)[5]                 # out 141-186 days, for certain
     b = _with_probs(bat, healthy)
     b.loc[2, sim.IL_PROBS] = hurt               # the second baseman
-    _, players = sim.simulate_season(b, _with_probs(pit, healthy), {}, rep=0.03, rpw=10.0,
+    _, players = sim.simulate_season(b, _with_probs(pit, healthy), rep=0.03, rpw=10.0,
                                      n_sims=4, workers=1, players=True)
     pa = players["batting"].groupby("mlbam_id")["pa"].sum()
     # his healthy capacity is 600 over his expected availability, so a draw gives about 600
@@ -109,7 +109,7 @@ def test_cap_keeps_each_batter_at_his_drawn_anchor():
     healthy = np.eye(il.N_BINS)[0]
     b = _with_probs(bat, healthy)
     b.loc[2, sim.IL_PROBS] = np.eye(il.N_BINS)[5]
-    _, players = sim.simulate_season(b, _with_probs(pit, healthy), {}, rep=0.03, rpw=10.0,
+    _, players = sim.simulate_season(b, _with_probs(pit, healthy), rep=0.03, rpw=10.0,
                                      n_sims=4, workers=1, players=True, cap=1.0)
     pa = players["batting"].groupby("mlbam_id")["pa"].sum()
     assert pa[9] == pytest.approx(150.0, abs=1.0)
@@ -118,8 +118,10 @@ def test_cap_keeps_each_batter_at_his_drawn_anchor():
 def test_leverage_adds_to_simulated_pitching():
     bat, pit = _team()
     pit.loc[5, "rate"] = 0.1                    # a clear closer
-    plain = sim.simulate_season(bat, pit, {}, rep=0.03, rpw=10.0, n_sims=1, workers=1)
-    lev = sim.simulate_season(bat, pit, {}, rep=0.03, rpw=10.0, n_sims=1, workers=1,
+    healthy = np.eye(il.N_BINS)[0]
+    bat, pit = _with_probs(bat, healthy), _with_probs(pit, healthy)
+    plain = sim.simulate_season(bat, pit, rep=0.03, rpw=10.0, n_sims=1, workers=1)
+    lev = sim.simulate_season(bat, pit, rep=0.03, rpw=10.0, n_sims=1, workers=1,
                               leverage=(2.0, 1.5))
     assert lev.iloc[0]["pit"] > plain.iloc[0]["pit"]
     assert lev.iloc[0]["bat"] == pytest.approx(plain.iloc[0]["bat"])

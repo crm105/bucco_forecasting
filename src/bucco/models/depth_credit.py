@@ -47,13 +47,13 @@ def depth_quality(rates: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataFrame:
 def fill_in_rates(path=DUCKDB_PATH) -> pd.DataFrame:
     """season, team_id, fill_ip, fill_rate (season-centered WAR per inning) of each team's
     pitchers who were not on its Opening Day 40-man roster."""
-    from bucco.models.player_inputs import marcel_rosters
+    from bucco.models.player_inputs import preseason_rosters
 
     with duckdb.connect(str(path), read_only=True) as con:
         act = con.sql("select season, team_id, mlbam_id, playing_time as ip, war from "
                       "marts.player_team_seasons where part = 'pitching' "
                       "and playing_time > 0").df()
-    roster = marcel_rosters("mlb", path)[["season", "team_id", "mlbam_id"]].drop_duplicates()
+    roster = preseason_rosters("mlb", path)[["season", "team_id", "mlbam_id"]].drop_duplicates()
     x = act.merge(roster.assign(on=1), on=["season", "team_id", "mlbam_id"], how="left")
     x = x[x["on"].isna()]
     t = x.groupby(["season", "team_id"])[["ip", "war"]].sum().reset_index()

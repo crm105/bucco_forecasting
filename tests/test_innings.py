@@ -1,4 +1,4 @@
-"""Baseline innings and the staff optimizer."""
+"""The starting penalty and the staff optimizer."""
 
 import numpy as np
 import pandas as pd
@@ -6,40 +6,6 @@ import pytest
 
 from bucco.models import innings
 from bucco.models import staff_optimizer as so
-
-
-def _frame(n_per_season=300, seasons=(2015, 2016, 2017), seed=0, target=None):
-    """Pitcher frame rows whose next-season innings are 20 + 0.6 x last season's."""
-    rng = np.random.default_rng(seed)
-    rows = []
-    for s in seasons:
-        for i in range(n_per_season):
-            ip1 = float(rng.uniform(0, 200))
-            row = {"season": s, "mlbam_id": i, "age": float(rng.integers(22, 36)),
-                   "target_outs": 3 * (20 + 0.6 * ip1) if target is None else target}
-            for k in (1, 2, 3):
-                row |= {f"y{k}_team_games": 162.0, f"y{k}_outs": 3 * ip1 if k == 1 else 0.0,
-                        f"y{k}_gs": 30.0 if ip1 > 100 else 0.0, f"y{k}_games": 30.0}
-            rows.append(row)
-    return pd.DataFrame(rows)
-
-
-def test_baseline_recovers_a_known_line_and_has_no_fit_for_the_first_season():
-    f = _frame()
-    base = innings.baseline_ip(f, pd.Series(True, index=f.index))
-    assert base[f["season"] == 2015].isna().all()          # nothing earlier to learn from
-    later = f["season"] == 2017
-    expected = 20 + 0.6 * f.loc[later, "y1_outs"] / 3
-    assert base[later].to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
-
-
-def test_baseline_never_sees_the_target_season():
-    f = _frame()
-    changed = f.copy()
-    changed.loc[changed["season"] == 2017, "target_outs"] = 0.0
-    keep = pd.Series(True, index=f.index)
-    a, b = innings.baseline_ip(f, keep), innings.baseline_ip(changed, keep)
-    assert a[f["season"] == 2017].to_numpy() == pytest.approx(b[f["season"] == 2017].to_numpy())
 
 
 def _staff(over=None):
@@ -131,25 +97,6 @@ def test_start_penalty_recovers_a_known_effect():
     h = pd.DataFrame(rows)
     assert innings.fit_start_penalty(h, "runs", 2018) == pytest.approx(0.007 * 4.3, rel=1e-6)
     assert innings.fit_start_penalty(h, "runs", 2016) == 0.0      # no pairs before 2016
-
-
-def test_rookies_get_their_own_innings_line():
-    f = _frame()
-    f["milb_rookie"] = False
-    rook = f.copy()
-    rook["mlbam_id"] += 10_000
-    rook["milb_rookie"] = True
-    rook["y1_outs"] = 0.0
-    rook["m1_aaa_sp"] = np.tile(np.linspace(0, 150, 300), 3)
-    rook["target_outs"] = 3 * (2 + 0.2 * rook["m1_aaa_sp"])   # 2 IP + 0.2 per Triple-A start IP
-    both = pd.concat([f, rook], ignore_index=True)
-    base = innings.baseline_ip(both, pd.Series(True, index=both.index))
-    later = (both["season"] == 2017) & both["milb_rookie"]
-    expected = 2 + 0.2 * both.loc[later, "m1_aaa_sp"]
-    assert base[later].to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
-    est = (both["season"] == 2017) & ~both["milb_rookie"]           # established line unchanged
-    assert base[est].to_numpy() == pytest.approx(
-        innings.baseline_ip(f, pd.Series(True, index=f.index))[f["season"] == 2017].to_numpy())
 
 
 def test_pitcher_rate_is_kept_at_zero_innings():

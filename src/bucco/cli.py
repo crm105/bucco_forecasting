@@ -190,8 +190,8 @@ def _evaluate(args: argparse.Namespace) -> None:
     team_seasons, features = backtest.load_inputs()
     actual = projection_report.load_actual()
     results = backtest.load_results()
-    from bucco.models.player_inputs import marcel_rosters
-    pop = projection_report.population(actual, marcel_rosters("mlb_org"))
+    from bucco.models.player_inputs import preseason_rosters
+    pop = projection_report.population(actual, preseason_rosters("mlb_org"))
     players, forecasts, splits = {}, {}, {}
     for name in names:
         model = REGISTRY[name]()

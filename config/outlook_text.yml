@@ -175,143 +175,18 @@ spot_labels:
   DH: "Designated hitter"
 
 source_labels:
-  steamer: "Steamer"
-  zips: "ZiPS"
-  marcel_park: "Our own Marcel (aging, history-based shrinkage, park-adjusted)"
-  marcel_park_fielding: >-
-    Our own Marcel (aging, history-based shrinkage, park-adjusted; fielding from Steamer and
-    ZiPS)
-  marcel_staff: >-
-    Our own Marcel (aging, history-based shrinkage, park-adjusted; fielding from Steamer and
-    ZiPS; innings from our staff optimizer)
-  marcel_ml: >-
-    Our own Marcel with learned pitcher innings and rates (aging, history-based shrinkage,
-    park-adjusted; fielding from Steamer and ZiPS; innings from our staff optimizer)
-  marcel_ml_pa: >-
-    Our own Marcel with learned models (hitters' PA and offense, pitchers' innings and rates,
-    with Statcast inputs; aging, history-based shrinkage, park-adjusted; fielding from Statcast
-    fielding run value, Steamer and ZiPS where there is none; innings from our staff optimizer)
-  marcel_ml_il: >-
-    Our own Marcel with learned models (hitters' PA and offense, pitchers' innings and rates,
-    with Statcast inputs; each player's injured-list time drawn from a learned injury model and
-    lineups and staffs re-optimized in each of 50 simulated seasons; fielding from Statcast
-    fielding run value, Steamer and ZiPS where there is none)
   ml_il: >-
     Our own learned models from players' history alone, no Marcel (hitters' PA and offense,
     pitchers' innings and rates, with Statcast inputs, pitcher rates from our pitch-by-pitch
     grades; each player's injured-list time drawn from a learned injury model and lineups and
     staffs re-optimized in each of 50 simulated seasons; fielding from Statcast fielding run
     value, Steamer and ZiPS where there is none)
-  ml_il_steamer: >-
-    A comparison model, not our forecast: our learned models with every player's rate (hitters'
-    offense, pitchers' runs saved) an even average of ours and Steamer's; playing time, injured-
-    list draws, lineups and staffs as in our model (fielding from Statcast fielding run value,
-    Steamer and ZiPS where there is none)
-  marcel_ml_il_own: >-
-    Our own Marcel with learned models fitted on players' history alone, no Marcel projection
-    among their inputs (hitters' PA and offense, pitchers' innings and rates, with Statcast
-    inputs; each player's injured-list time drawn from a learned injury model and lineups and
-    staffs re-optimized in each of 50 simulated seasons; fielding from Statcast fielding run
-    value, Steamer and ZiPS where there is none)
 
-# Sentences that depend on where the projections come from. Each source needs all of them:
-# pitching (positions intro), rate and pitchers (leaders note), division (division note),
-# unsigned and fa_playing_time (free-agent intro), list (free-agent caveat) and
-# scenario_playing_time (what-if note). No placeholders.
+# Sentences that depend on where the projections come from: pitching (positions intro), rate
+# and pitchers (leaders note), division (division note), unsigned and fa_playing_time (free-agent
+# intro), list (free-agent caveat) and scenario_playing_time (what-if note). No placeholders.
 source_notes:
-  steamer: &public
-    pitching: >-
-      Pitching is the projection as given; the rotation is pitchers who start at least half
-      their games
-    rate: "wRC+ is the projection's rate"
-    pitchers: "the projection, which the forecast uses as is"
-    division: "pitching as projected"
-    unsigned: "Players the projection lists with no team are unsigned."
-    fa_playing_time: "Projected WAR and PA are the projection's own, wherever he signs."
-    scenario_playing_time: "An added player plays at the projection's own playing time."
-    list: "the projection file"
-  zips: *public
-  marcel_park: &marcel
-    fa_playing_time: "Projected WAR and PA are the projection's own, wherever he signs."
-    scenario_playing_time: >-
-      A player added from outside a 40-man roster plays at Marcel's projected playing time, as
-      the free agents below do: the learned playing-time model covers only rostered players.
-    pitching: >-
-      Pitching is our depth chart's share of each team's innings, the same as the forecast uses;
-      the rotation is pitchers who start at least half their games
-    rate: "wRC+ is approximate: projected park-neutral batting runs against the league"
-    pitchers: "innings and WAR after the depth chart shares out the team's innings"
-    division: "pitching from the depth chart"
-    unsigned: >-
-      Players the Steamer file lists with no team are unsigned; every number here is our own
-      Marcel projection, not Steamer's.
-    list: "the Steamer file"
-  marcel_park_fielding:
-    <<: *marcel
-    rate: "wRC+ is approximate: projected park-neutral batting runs against the league"
-    unsigned: >-
-      Players the Steamer file lists with no team are unsigned; every number here is our own
-      Marcel projection except fielding, which is the average of Steamer's and ZiPS's projected
-      defense (Steamer's alone where ZiPS has none).
-  marcel_staff:
-    <<: *marcel
-    pitching: >-
-      Pitching is our staff optimizer's share of each team's innings, the same as the forecast
-      uses. Swingmen (at least a tenth of their games started) can pitch in the rotation or the
-      bullpen, and each pitcher is counted in the one he throws most of his innings in
-    rate: "wRC+ is approximate: projected park-neutral batting runs against the league"
-    pitchers: >-
-      innings and WAR after the staff optimizer shares out the team's innings; each pitcher is
-      listed in the role he throws most of his innings in
-    division: "pitching from the staff optimizer"
-    unsigned: >-
-      Players the Steamer file lists with no team are unsigned; every number here is our own
-      Marcel projection except fielding, which is the average of Steamer's and ZiPS's projected
-      defense (Steamer's alone where ZiPS has none). Unsigned pitchers are shown at their own
-      baseline innings.
-  marcel_ml:
-    <<: *marcel
-    pitching: >-
-      Pitching is our staff optimizer's share of each team's innings, the same as the forecast
-      uses, with each pitcher's innings and rate from our learned models. Swingmen (at least a
-      tenth of their games started) can pitch in the rotation or the bullpen, and each pitcher is
-      counted in the one he throws most of his innings in
-    rate: "wRC+ is approximate: projected park-neutral batting runs against the league"
-    pitchers: >-
-      innings in the rotation (SP) and in relief (RP) after the staff optimizer shares out the
-      team's innings, from learned innings and rates. Each team's best reliever (closer) and
-      next three (setup) pitch in closer games, so their relief WAR counts 2.0 and 1.5 times, as
-      in the forecast
-    division: "pitching from the staff optimizer"
-    unsigned: >-
-      Players the Steamer file lists with no team are unsigned; every number here is our own
-      projection; fielding is our Statcast projection where a player has Statcast fielding,
-      otherwise the average of Steamer's and ZiPS's projected defense. Unsigned pitchers are shown at their own
-      baseline innings, with learned rates.
-  marcel_ml_pa:
-    <<: *marcel
-    pitching: >-
-      No rostered hitter gets more PA than our learned playing-time model expects of him, so
-      time he is expected to miss goes to his backups, as in the forecast. Pitching is our staff
-      optimizer's share of each team's innings, the same as the forecast uses, with each
-      pitcher's innings and rate from our learned models. Swingmen (at least a tenth of their
-      games started) can pitch in the rotation or the bullpen, and each pitcher is counted in the
-      one he throws most of his innings in
-    rate: "wRC+ is approximate: projected park-neutral batting runs against the league"
-    pitchers: >-
-      innings in the rotation (SP) and in relief (RP) after the staff optimizer shares out the
-      team's innings, from learned innings and rates. Each team's best reliever (closer) and
-      next three (setup) pitch in closer games, so their relief WAR counts 2.0 and 1.5 times, as
-      in the forecast
-    division: "pitching from the staff optimizer"
-    unsigned: >-
-      Players the Steamer file lists with no team are unsigned; every number here is our own
-      projection; fielding is our Statcast projection where a player has Statcast fielding,
-      otherwise the average of Steamer's and ZiPS's projected defense. Unsigned hitters are shown at Marcel's
-      PA, unsigned pitchers at their own baseline innings, with learned rates.
-    list: "the Steamer file"
-  marcel_ml_il: &marcel_ml_il
-    <<: *marcel
+  ml_il:
     pitching: >-
       Playing time is the average over 50 simulated seasons, as in the forecast. In each, every
       player's time on the injured list is drawn from our learned injury model, he plays at most
@@ -319,46 +194,27 @@ source_notes:
       availability), and the lineup and staff optimizers share out each team's PA and innings
       again, so an injured starter's time goes to his backups or to replacement level. Older
       hitters get a small credit at DH, growing with each year past 29, so they spend some of
-      their time there, as teams rest aging regulars. Swingmen
-      (at least a tenth of their games started) can pitch in the rotation or the bullpen, and
-      each pitcher is counted in the one he throws most of his innings in
-    rate: "wRC+ is approximate: projected park-neutral batting runs against the league"
+      their time there, as teams rest aging regulars. Swingmen (at least a tenth of their games
+      started) can pitch in the rotation or the bullpen, and each pitcher is counted in the one
+      he throws most of his innings in
+    rate: >-
+      wRC+ is approximate: projected park-neutral batting runs against the league
     pitchers: >-
       average innings in the rotation (SP) and in relief (RP) over the simulated seasons, from
       learned innings and rates. Each team's best reliever (closer) and next three (setup) pitch
       in closer games, so their relief WAR counts 2.0 and 1.5 times, as in the forecast
-    division: "pitching from the simulated staffs"
-    unsigned: >-
-      Players the Steamer file lists with no team are unsigned; every number here is our own
-      projection; fielding is our Statcast projection where a player has Statcast fielding,
-      otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
-      re-optimizing the lineup once, without injury draws: unsigned hitters at Marcel's PA,
-      unsigned pitchers at their own baseline innings, with learned rates.
-    list: "the Steamer file"
-  marcel_ml_il_own: *marcel_ml_il
-  ml_il:
-    <<: *marcel_ml_il
-    fa_playing_time: >-
-      Projected WAR and PA are what he would get on this team, so they differ from team to team.
-    scenario_playing_time: >-
-      An added player gets the playing time our learned models expect for him on this team, as
-      the free agents below do.
+    division: >-
+      pitching from the simulated staffs
     unsigned: >-
       Players the Steamer file lists with no team are unsigned; every number here is our own
       projection; fielding is our Statcast projection where a player has Statcast fielding,
       otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
       re-optimizing the lineup once, without injury draws, each at the PA or innings our learned
       models expect him to get on this team (its roster with him on it), with learned rates.
-  ml_il_steamer:
-    <<: *marcel_ml_il
     fa_playing_time: >-
       Projected WAR and PA are what he would get on this team, so they differ from team to team.
     scenario_playing_time: >-
       An added player gets the playing time our learned models expect for him on this team, as
       the free agents below do.
-    unsigned: >-
-      Players the Steamer file lists with no team are unsigned; every number here is the
-      blend of ours and Steamer's; fielding is our Statcast projection where a player has Statcast fielding,
-      otherwise the average of Steamer's and ZiPS's projected defense. Free agents are valued by
-      re-optimizing the lineup once, without injury draws, each at the PA or innings our learned
-      models expect him to get on this team (its roster with him on it), with rates averaged with Steamer's.
+    list: >-
+      the Steamer file

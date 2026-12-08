@@ -117,7 +117,7 @@ def _data():
     summary = {"value": 18.3, "avg": 22.7, "rank": 27}
     return {
         "team": "PIT", "team_id": 134, "team_name": "Pittsburgh Pirates", "season": 2027,
-        "model": "steamer_optimized", "source": "steamer", "as_of": "2026-11-23",
+        "model": "ml_il_sim_depth", "source": "ml_il", "as_of": "2026-11-23",
         "park": "PNC Park",
         "today": "2026-11-23",
         "forecast": {"wins": 81.1, "low": 68.8, "high": 93.5, "rank": 13},
@@ -180,21 +180,21 @@ def test_render_produces_valid_charts_and_the_key_facts():
     assert "{" not in text                             # every placeholder filled
 
 
-def test_every_source_has_its_wording_and_marcel_says_where_its_numbers_come_from():
+def test_the_model_has_its_wording_and_says_where_its_numbers_come_from():
     text = orr.load_text()
     assert set(od.MODEL_SOURCE.values()) <= set(text["source_notes"])
-    data = _data() | {"model": "marcel_park_optimized", "source": "marcel_park_fielding"}
+    data = _data()
     data["free_agents"]["batters"][0]["last_team"] = np.nan   # no MLB team last season
     page = orr.render_outlook(data)
     plain = re.sub(r"<[^>]+>", " ", re.sub(r"<style>.*?</style>", "", page, flags=re.DOTALL))
-    assert "Steamer file lists with no team" in plain and "depth chart" in plain
+    assert "Steamer file lists with no team" in plain and "simulated seasons" in plain
     assert ">nan<" not in page and "&amp;#x27;" not in page
     assert "{" not in plain
 
 
 def test_outlook_path_names_model_team_and_date(tmp_path):
     path = orr.outlook_path(_data(), tmp_path)
-    assert path == tmp_path / "2027" / "steamer_optimized_pit_outlook_2026-11-23.html"
+    assert path == tmp_path / "2027" / "ml_il_sim_depth_pit_outlook_2026-11-23.html"
 
 
 def test_leaders_list_every_position_and_role_with_leverage_tiers():

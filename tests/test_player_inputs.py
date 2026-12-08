@@ -4,7 +4,7 @@ import duckdb
 import pandas as pd
 import pytest
 
-from bucco.models.player_inputs import marcel_rosters
+from bucco.models.player_inputs import preseason_rosters
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def db(tmp_path):
 
 
 def test_mlb_rosters_split_pitchers_and_batters_by_roster_position(db):
-    roster = marcel_rosters("mlb", db).sort_values(["mlbam_id", "player_type"])
+    roster = preseason_rosters("mlb", db).sort_values(["mlbam_id", "player_type"])
     assert list(zip(roster["mlbam_id"], roster["player_type"], strict=True)) == [
         (1, "pitcher"), (2, "batter"), (3, "batter"), (3, "pitcher")]   # two-way: both
     assert set(roster.columns) == {"season", "player_type", "mlbam_id", "team_id", "as_of_date"}
@@ -37,11 +37,11 @@ def test_mlb_rosters_split_pitchers_and_batters_by_roster_position(db):
 
 def test_unknown_roster_source_is_refused(db):
     with pytest.raises(ValueError, match="roster_source"):
-        marcel_rosters("zips", db)
+        preseason_rosters("zips", db)
 
 
 def test_organization_depth_joins_the_40_man_but_never_overrides_it(db):
-    roster = marcel_rosters("mlb_org", db)
+    roster = preseason_rosters("mlb_org", db)
     got = set(zip(roster["mlbam_id"], roster["team_id"], roster["player_type"], strict=True))
     assert {(4, 134, "batter"), (5, 147, "pitcher")} <= got
     assert (1, 147, "pitcher") not in got          # on the Pirates' 40-man

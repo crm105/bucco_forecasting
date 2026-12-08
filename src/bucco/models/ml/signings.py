@@ -82,15 +82,15 @@ def _placed_rows(kind: str, season: int, placements: pd.DataFrame, roster: pd.Da
 def hitter_pa(season: int, placements: pd.DataFrame, roster: pd.DataFrame | None = None,
               path=DUCKDB_PATH, model: dict | None = None) -> pd.DataFrame:
     """Learned PA for each placement (mlbam_id, team_id) of a hitter on a team in `season`:
-    mlbam_id, team_id, ml_pa, ml_off600. `roster` (marcel_rosters "mlb" by default): the teams'
+    mlbam_id, team_id, ml_pa, ml_off600. `roster` (preseason_rosters "mlb" by default): the teams'
     other hitters."""
     from bucco.models.ml import hitters as mlh
-    from bucco.models.player_inputs import marcel_rosters
+    from bucco.models.player_inputs import preseason_rosters
 
     saved = model or load_model("batter")
     if saved["season"] != season:
         raise ValueError(f"the saved hitter PA model is for {saved['season']}, not {season}")
-    roster = roster if roster is not None else marcel_rosters("mlb", path)
+    roster = roster if roster is not None else preseason_rosters("mlb", path)
     rows = _placed_rows("batter", season, placements, roster, path)
     if rows.empty:
         return pd.DataFrame(columns=["mlbam_id", "team_id", "ml_pa", "ml_off600"])
@@ -111,12 +111,12 @@ def pitcher_ip(season: int, placements: pd.DataFrame, roster: pd.DataFrame | Non
     `season`: mlbam_id, team_id, ml_ip, ml_runs9."""
     from bucco.models.ml import pitchers as mlp
     from bucco.models.ml import staff
-    from bucco.models.player_inputs import marcel_rosters
+    from bucco.models.player_inputs import preseason_rosters
 
     saved = model or load_model("pitcher")
     if saved["season"] != season:
         raise ValueError(f"the saved pitcher innings model is for {saved['season']}, not {season}")
-    roster = roster if roster is not None else marcel_rosters("mlb", path)
+    roster = roster if roster is not None else preseason_rosters("mlb", path)
     rows = _placed_rows("pitcher", season, placements, roster, path)
     if rows.empty:
         return pd.DataFrame(columns=["mlbam_id", "team_id", "ml_ip", "ml_runs9"])

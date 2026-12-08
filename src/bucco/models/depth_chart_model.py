@@ -1,19 +1,16 @@
-"""Rung 5a of the model ladder: player projections turned into team WAR, then into wins.
+"""Player projections turned into team WAR, then into wins.
 
-Three ways to get team WAR from one projection system's player files:
+Two ways to get team WAR from a model's player projections (`PlayerData`):
 
-* `depth_chart` (used for ZiPS): each team's batters and pitchers are run through the depth
-  chart (see depth_chart.py and docs/R&D/depth_chart.md), which shares a team's plate
-  appearances and innings among its players and adds up WAR. ZiPS projects every player on his
-  own, so its playing time adds up to several teams' worth and must be shared out.
-* `optimized` (used for Steamer, `steamer_optimized`): batters' plate appearances are shared
-  out by the lineup optimizer (lineup_optimizer.py: the same PA at every position for every team,
-  fatigue, fitted position-switch costs); pitchers are taken as given, as in `as_given`.
-* `as_given` (used for Steamer): each team's projected WAR is summed as it is. Steamer's
-  playing time is already shared out within each team (about 5,800 PA and 1,500 IP per team), and
-  it beat the depth chart on both PA and wins error. A file that is a raw list of every player
-  instead (Steamer 2013: about 15,800 PA per team) is detected by its team totals and run
-  through the depth chart.
+* simulated (the frontier, ml_il_sim_depth: `injury_sims` draws): in each injured-list draw the
+  lineup optimizer (lineup_optimizer.py: the same PA at every position for every team, fatigue,
+  fitted position-switch costs) shares out plate appearances and the staff optimizer
+  (staff_optimizer.py) innings; team WAR is the mean over the draws (injury_sim.py).
+* Steamer (the steamer_optimized benchmark): batters' plate appearances are shared out by the
+  lineup optimizer; pitchers are taken as given. Steamer's innings are already shared out within
+  each team (about 1,500 IP per team); a file that is a raw list of every pitcher instead
+  (Steamer 2013) is detected by its team totals and run through the depth chart
+  (depth_chart.py).
 
 The model then turns team WAR into a win percentage:
 
@@ -24,13 +21,13 @@ for strength of schedule: its expected record against the opponents it actually 
 see schedule.py). League wins still add up to the number of games.
 
 Centering on the league average removes the drift in a system's overall WAR level between
-seasons (for ZiPS, about 20 per team in 2011-2013, 43 now), which would otherwise swamp the slope. The slope and
-intercept are an ordinary least-squares line over earlier seasons only; with fewer than
-MIN_TRAIN_SEASONS earlier seasons of projections the model uses a slope of one win per WAR.
+seasons, which would otherwise swamp the slope. The slope and intercept are an ordinary
+least-squares line over earlier seasons only; with fewer than MIN_TRAIN_SEASONS earlier seasons
+of projections the model uses a slope of one win per WAR.
 
 The model never reads files or the database. It is handed a `PlayerData` object (built from the
-database by `bucco.models.player_inputs`) and decides which rows it may see: projections dated
-after the forecast's as-of date are ignored.
+database by `bucco.models.ml.projections` or `bucco.models.player_inputs`) and decides which rows
+it may see: projections dated after the forecast's as-of date are ignored.
 """
 
 from __future__ import annotations
@@ -42,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 from bucco.models import depth_chart as dc
-from bucco.models import depth_credit, org_effect
+from bucco.models import depth_credit
 from bucco.models.base import GAMES, LUCK_SD, forecast_frame, residual_sd
 from bucco.models.schedule import schedule_adjusted
 
@@ -51,11 +48,8 @@ log = logging.getLogger(__name__)
 MIN_TRAIN_SEASONS = 2          # earlier seasons of projections needed to fit the line
 THEORY_SLOPE = 1.0 / GAMES     # win percentage per WAR if the line cannot be fit: 1 win per WAR
 SHORTENED_GAMES = 150          # a team-season with fewer games is left out of the fit (2020)
-PLAYING_TIME = ("depth_chart", "as_given", "optimized")
-# Median team totals above these mean a file lists every player with his own playing time
-# rather than sharing a team's out (real teams: about 6,200 PA and 1,450 IP). Such a file is
-# run through the depth chart even in `as_given` mode.
-RAW_LIST_PA = 10_000.0
+# Median team innings above this mean a file lists every pitcher with his own innings rather
+# than sharing a team's out (real teams: about 1,450 IP); such a file goes through the depth chart.
 RAW_LIST_IP = 2_500.0
 
 BATTER_COLUMNS = ["season", "team_id", "mlbam_id", "player_name", "pa", "war", "def_runs", "bsr"]
@@ -63,8 +57,8 @@ PITCHER_COLUMNS = ["season", "team_id", "mlbam_id", "player_name", "ip", "war", 
 
 
 def pitcher_rate(pitchers: pd.DataFrame) -> pd.Series:
-    """Runs above average per inning: the projection's own rate (Marcel's `runs_per_ip`) where
-    it has one, which stays known for a pitcher projected for 0 innings; else runs / ip."""
+    """Runs above average per inning: the projection's own rate (`runs_per_ip`) where it has
+    one, which stays known for a pitcher projected for 0 innings; else runs / ip."""
     ip = pitchers["ip"].astype(float)
     derived = (pitchers["runs"] / ip.where(ip > 0)).fillna(0.0)
     if "runs_per_ip" in pitchers:
@@ -77,22 +71,17 @@ class PlayerData:
 
     batters: BATTER_COLUMNS (+ optional as_of_date); pitchers: PITCHER_COLUMNS (+ as_of_date);
     positions: season, mlbam_id, position, games, as in the player_position_games mart.
-    source: the projection system's name, for messages. playing_time: one of PLAYING_TIME.
-    matchups: season, team_id, opponent_id, games, as in the team_matchups mart (optional; the
-    schedule is fixed before the season, so the forecast season's may be used).
-    optimizer_options: keyword arguments for `lineup_optimizer.optimize_league` in `optimized`
-    mode (e.g. anchor_pa).
-    pitcher_playing_time: "depth_chart" always shares pitchers' innings out with the depth chart
-    (for a source that lists every pitcher with his own innings); "optimized" with the staff
-    optimizer (bucco.models.staff_optimizer; needs Marcel's pitcher columns); default: as for
-    batters. staff_options: keyword arguments for `staff_optimizer.optimize_staffs`.
-    injury_sims: with both playing times "optimized", team WAR is the mean over this many
-    injury draws (bucco.models.injury_sim), from `injury_samples` (season -> group -> draws), or
+    source: the projection system's name, for messages. matchups: season, team_id, opponent_id,
+    games, as in the team_matchups mart (optional; the schedule is fixed before the season, so
+    the forecast season's may be used). optimizer_options: keyword arguments for the lineup
+    optimizer (lineup_optimizer.split_options).
+    injury_sims: team WAR as the mean over this many injury draws (bucco.models.injury_sim),
     from each player's own injured-list probabilities in `injury_probs` (season, mlbam_id, kind
     "batter" or "pitcher", p0 .. p5: bucco.models.ml.injuries; a player without any gets his
-    kind's average that season). `sim_cap`: in the draws, no batter gets more than this many
-    times his drawn PA anchor. Players' playing time and WAR are their means over the draws.
-    leverage: with "optimized" pitchers, (closer, setup) weights on the relief WAR of each
+    kind's average that season), lineups and staffs re-optimized in each; 0: Steamer's path
+    (batters through the lineup optimizer, pitchers as given). `sim_cap`: in the draws, no
+    batter gets more than this many times his drawn PA anchor. Players' playing time and WAR are
+    their means over the draws. leverage: (closer, setup) weights on the relief WAR of each
     team's best relievers in team WAR (staff_optimizer.leverage_war); players' own WAR, in
     player_allocations, stays leverage-free.
     rates: projected rates of players on no preseason roster, never given playing time (they do
@@ -101,45 +90,32 @@ class PlayerData:
     per inning).
     depth_credit: WAR per replacement-level pitching inning by season and team_id
     (bucco.models.depth_credit.credit: season, team_id, war_per_ip), credited to each team's
-    placeholder innings; None: they stay at 0 WAR.
-    org_effect: WAR per pitching inning by season and team_id (bucco.models.org_effect.table:
-    season, team_id, war_per_ip), credited to every inning a team's pitchers are allocated;
-    None: no organization effect.
+    placeholder innings in the draws; None: they stay at 0 WAR.
     """
 
     def __init__(self, batters: pd.DataFrame, pitchers: pd.DataFrame,
-                 positions: pd.DataFrame, source: str = "ZiPS",
-                 playing_time: str = "depth_chart",
+                 positions: pd.DataFrame, source: str = "learned",
                  matchups: pd.DataFrame | None = None,
                  optimizer_options: dict | None = None,
-                 pitcher_playing_time: str | None = None,
-                 staff_options: dict | None = None,
                  injury_sims: int = 0,
-                 injury_samples: dict | None = None,
                  leverage: tuple[float, float] | None = None,
                  injury_probs: pd.DataFrame | None = None,
                  sim_cap: float | None = None,
                  rates: dict[str, pd.DataFrame] | None = None,
-                 depth_credit: pd.DataFrame | None = None,
-                 org_effect: pd.DataFrame | None = None) -> None:
-        if playing_time not in PLAYING_TIME:
-            raise ValueError(f"playing_time must be one of {PLAYING_TIME}, not {playing_time!r}")
+                 depth_credit: pd.DataFrame | None = None) -> None:
+        if injury_sims and injury_probs is None:
+            raise ValueError("injury draws need each player's injured-list probabilities")
         self.source = source
-        self.playing_time = playing_time
-        self.pitcher_playing_time = pitcher_playing_time
         self.batters = batters.copy()
         self.pitchers = pitchers.copy()
         self.positions = positions
         self.optimizer_options = dict(optimizer_options or {})
-        self.staff_options = dict(staff_options or {})
         self.injury_sims = injury_sims
-        self.injury_samples = injury_samples or {}
         self.leverage = leverage
         self.injury_probs = injury_probs
         self.sim_cap = sim_cap
         self.rates = rates or {}
         self.depth_credit = depth_credit
-        self.org_effect = org_effect
         self.sim_sd: dict[int, pd.Series] = {}     # team WAR sd over injury draws, by season
         # mean playing time by position (batting) and pool (pitching) over the injury draws
         self.sim_allocations: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}
@@ -193,46 +169,23 @@ class PlayerData:
         pitchers = self._visible(self.pitchers, season, as_of).dropna(subset=["team_id"])
         if batters.empty or pitchers.empty:
             raise ValueError(f"no {self.source} player projections for {season}")
-        if self.injury_sims and self.playing_time == "optimized" \
-                and self.pitcher_playing_time == "optimized":
+        if self.injury_sims:
             return self._simulated(batters, pitchers, season, as_of)
-        if self.playing_time == "optimized":
-            bat_players = self._optimized_batting(batters, season)
-        elif self._as_given(batters, "pa", RAW_LIST_PA, season):
-            bat_players = batters[["team_id", "mlbam_id", "pa", "war"]]
-        else:
-            batters["bsr_pct"] = dc.bsr_percentiles(batters)
-            pool = dc.build_batter_pool(batters, self.positions[self.positions["season"] == season])
-            chart = dc.depth_chart_by_team(pool, group="team_id")
-            bat_players = chart[["team_id", "mlbam_id", "allocated", "scaled_war"]].rename(
-                columns={"allocated": "pa", "scaled_war": "war"})
-        lev = None
-        if self.pitcher_playing_time == "optimized":
-            pit_players = self._optimized_pitching(pitchers)
-            if self.leverage:
-                from bucco.models.staff_optimizer import leverage_war
-                lev = leverage_war(pit_players, self.leverage)
-        elif self.pitcher_playing_time != "depth_chart" and \
-                self._as_given(pitchers, "ip", RAW_LIST_IP, season):
-            pit_players = pitchers[["team_id", "mlbam_id", "ip", "war"]]
-        else:
+        bat_players = self._optimized_batting(batters, season)
+        if self._raw_list(pitchers, season):
             chart = pd.concat([dc.build_pitcher_depth_chart(g)
                                for _, g in pitchers.groupby("team_id")])
             pit_players = chart[["team_id", "mlbam_id", "allocated", "scaled_war"]].rename(
                 columns={"allocated": "ip", "scaled_war": "war"})
+        else:
+            pit_players = pitchers[["team_id", "mlbam_id", "ip", "war"]]
         bat_players = (bat_players.groupby(["team_id", "mlbam_id"], as_index=False)[["pa", "war"]]
                        .sum())
         pit_players = (pit_players.groupby(["team_id", "mlbam_id"], as_index=False)[["ip", "war"]]
                        .sum())
         bat = bat_players.groupby("team_id")["war"].sum()
         pit = pit_players.groupby("team_id")["war"].sum()
-        if self.depth_credit is not None:
-            pit_players, pit = depth_credit.apply(pit_players, pit, self.depth_credit, season)
-        if self.org_effect is not None:
-            pit_players, pit = org_effect.apply(pit_players, pit, self.org_effect, season)
         self._players[(season, as_of)] = {"batting": bat_players, "pitching": pit_players}
-        if lev is not None:
-            pit = pit.add(lev, fill_value=0.0)
         self._parts[(season, as_of)] = pd.DataFrame({"batting": bat, "pitching": pit}).fillna(0.0)
         return bat.add(pit, fill_value=0.0)
 
@@ -269,12 +222,10 @@ class PlayerData:
         ip = pitchers["ip"].astype(float)
         pit = pitchers.assign(rate=pitcher_rate(pitchers), base_ip=ip,
                               starter=pitchers["start_share"] >= ROTATION_MIN_SHARE)
-        if self.injury_probs is not None:
-            bat = self._with_il_probs(bat, season, "batter")
-            pit = self._with_il_probs(pit, season, "pitcher")
+        bat = self._with_il_probs(bat, season, "batter")
+        pit = self._with_il_probs(pit, season, "pitcher")
         res, players = injury_sim.simulate_season(
-            bat, pit, self.injury_samples.get(season, {}), rep, rpw,
-            options=team_opts, n_sims=self.injury_sims, seed=season,
+            bat, pit, rep, rpw, options=team_opts, n_sims=self.injury_sims, seed=season,
             cap=self.sim_cap, leverage=self.leverage, players=True)
         res = res.set_index("team_id")
         self.sim_sd[season] = res["sd"]
@@ -284,8 +235,6 @@ class PlayerData:
         pit = res["pit"]
         if self.depth_credit is not None:
             pitching, pit = depth_credit.apply(pitching, pit, self.depth_credit, season)
-        if self.org_effect is not None:
-            pitching, pit = org_effect.apply(pitching, pit, self.org_effect, season)
         self._players[(season, as_of)] = {
             "batting": players["batting"].groupby(["team_id", "mlbam_id"], as_index=False)
             [["pa", "war"]].sum(),
@@ -316,32 +265,19 @@ class PlayerData:
         mean = p[IL_PROBS].mean()
         return rows.fillna({c: mean[c] for c in IL_PROBS})
 
-    def _optimized_pitching(self, pitchers: pd.DataFrame) -> pd.DataFrame:
-        """Each pitcher's innings and WAR (by team and pool) as shared out by the staff optimizer
-        (needs runs, ip, age, start_share and the league constants of bucco.models.marcel's
-        pitchers)."""
-        from bucco.models.staff_optimizer import optimize_staffs
-
-        ip = pitchers["ip"].astype(float)
-        rows = pitchers.assign(rate=pitcher_rate(pitchers),
-                               base_ip=ip)
-        return optimize_staffs(rows, **self.staff_options)
-
-    def _as_given(self, rows: pd.DataFrame, volume: str, raw_list: float, season: int) -> bool:
-        """Use the projected playing time as it is, unless the file looks like a raw list.
-        Pitchers in `optimized` mode are taken as given too."""
-        if self.playing_time not in ("as_given", "optimized"):
-            return False
-        per_team = float(rows.groupby("team_id")[volume].sum().median())
-        if per_team > raw_list:
-            log.info("%s %d: median team %s of %.0f looks like a raw list of every player, so "
-                     "it is run through the depth chart", self.source, season, volume, per_team)
-            return False
-        return True
+    def _raw_list(self, pitchers: pd.DataFrame, season: int) -> bool:
+        """Whether a file lists every pitcher with his own innings instead of sharing out each
+        team's (median team innings above RAW_LIST_IP)."""
+        per_team = float(pitchers.groupby("team_id")["ip"].sum().median())
+        if per_team > RAW_LIST_IP:
+            log.info("%s %d: median team innings of %.0f look like a raw list of every pitcher, "
+                     "so they go through the depth chart", self.source, season, per_team)
+            return True
+        return False
 
 
 class DepthChartModel:
-    """Rung 5a: projected team WAR to win percentage, centered on the league average."""
+    """Projected team WAR to win percentage, centered on the league average."""
 
     name = "depth_chart"
 

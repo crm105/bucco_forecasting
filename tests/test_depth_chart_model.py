@@ -23,9 +23,11 @@ def _players(season, team_id, strength, base_id):
         pid = base_id + i
         bat.append({"season": season, "team_id": team_id, "mlbam_id": pid,
                     "player_name": f"b{pid}", "pa": 650.0, "war": 2.0 * strength,
-                    "def_runs": 0.0, "bsr": 0.0})
-        if pos != "DH":
-            games.append({"season": season, "mlbam_id": pid, "position": pos, "games": 150})
+                    "def_runs": 0.0, "fld_runs": np.nan, "bsr": 0.0,
+                    "off_runs": 2.0 * strength * 10 - 20 * 650.0 / 600})
+        if pos != "DH":   # last season's games give each batter his natural position
+            for s in (season - 1, season):
+                games.append({"season": s, "mlbam_id": pid, "position": pos, "games": 150})
     for i in range(12):
         pid = base_id + 100 + i
         pit.append({"season": season, "team_id": team_id, "mlbam_id": pid,
@@ -90,7 +92,7 @@ def test_a_shortened_season_is_left_out_of_the_fit():
 def test_predicting_a_season_without_projections_is_an_error():
     model = DepthChartModel(_data(seasons=(2021, 2022)))
     model.fit(_history())
-    with pytest.raises(ValueError, match="no ZiPS player projections for 2023"):
+    with pytest.raises(ValueError, match="no learned player projections for 2023"):
         model.predict(2023, date(2023, 3, 30), _features(2023))
 
 
@@ -102,7 +104,7 @@ def test_projections_dated_after_the_forecast_date_are_ignored(caplog):
     model = DepthChartModel(data)
     model.fit(_history())
     with caplog.at_level(logging.WARNING), \
-            pytest.raises(ValueError, match="no ZiPS player projections"):
+            pytest.raises(ValueError, match="no learned player projections"):
         model.predict(2023, date(2023, 3, 30), _features(2023))
     assert "dated after" in caplog.text
 
@@ -128,58 +130,27 @@ def test_one_win_per_war_constant():
     assert THEORY_SLOPE * GAMES == pytest.approx(1.0)
 
 
-def test_as_given_sums_projected_war_without_reallocating():
+def test_a_raw_pitcher_list_goes_through_the_depth_chart(caplog):
     data = _data()
-    given = PlayerData(data.batters, data.pitchers, data.positions, source="Steamer",
-                       playing_time="as_given")
-    war = given.team_war(2023)
-    # strength 1.5: 9 batters x 3.0 + 5 x 3.0 + 7 x 0.6 pitchers; strength 0.5 is a third of that
-    assert war.loc[1] == pytest.approx(9 * 3.0 + 5 * 3.0 + 7 * 0.6)
-    assert war.loc[2] == pytest.approx(war.loc[1] / 3)
-
-
-def test_as_given_falls_back_to_the_depth_chart_for_a_raw_list(caplog):
-    data = _data()
-    raw = data.batters.copy()
-    raw["pa"] = 2_000.0    # 9 x 2,000 = 18,000 PA per team: every player's own playing time
-    given = PlayerData(raw, data.pitchers, data.positions, source="Steamer",
-                       playing_time="as_given")
-    chart = PlayerData(raw, data.pitchers, data.positions)
+    raw = data.pitchers.copy()
+    raw["ip"] *= 3.0       # about 4,600 IP per team: every pitcher's own innings
+    listed = PlayerData(data.batters, raw, data.positions, source="Steamer")
     with caplog.at_level(logging.INFO):
-        bat_given = given.team_war(2023) - given.pitchers.groupby("team_id")["war"].sum()
+        war = listed.team_war(2023)
     assert "raw list" in caplog.text
-    assert bat_given.loc[1] != pytest.approx(raw.groupby("team_id")["war"].sum().loc[1])
-    assert np.isfinite(chart.team_war(2023)).all()
+    assert np.isfinite(war).all() and war.loc[1] > war.loc[2]
 
 
-def test_unknown_playing_time_mode_is_an_error():
+def test_injury_draws_need_injured_list_probabilities():
     data = _data()
-    with pytest.raises(ValueError, match="playing_time"):
-        PlayerData(data.batters, data.pitchers, data.positions, playing_time="guess")
+    with pytest.raises(ValueError, match="injured-list probabilities"):
+        PlayerData(data.batters, data.pitchers, data.positions, injury_sims=5)
 
 
 def test_model_name_and_source_appear_in_the_error():
     data = _data(seasons=(2021, 2022))
-    given = PlayerData(data.batters, data.pitchers, data.positions, source="Steamer",
-                       playing_time="as_given")
+    given = PlayerData(data.batters, data.pitchers, data.positions, source="Steamer")
     model = DepthChartModel(given, name="steamer")
     model.fit(_history())
     with pytest.raises(ValueError, match="steamer: no Steamer player projections for 2023"):
         model.predict(2023, date(2023, 3, 30), _features(2023))
-
-
-def test_optimized_mode_fills_every_position_and_ranks_the_stronger_roster_higher():
-    data = _data()
-    bat = data.batters.copy()
-    bat["off_runs"] = bat["war"] * 10 - 20 * bat["pa"] / 600       # WAR back to batting runs
-    bat["def_runs"] = 0.0
-    bat["fld_runs"] = np.nan
-    # natural positions from last season's games
-    games = pd.concat([data.positions, data.positions.assign(season=data.positions["season"] + 1)])
-    optimized = PlayerData(bat, data.pitchers, games, source="Steamer", playing_time="optimized")
-    war = optimized.team_war(2023)
-    assert war.loc[1] > war.loc[2]
-    model = DepthChartModel(optimized, name="steamer_optimized")
-    model.fit(_history())
-    out = model.predict(2023, date(2023, 3, 30), _features(2023)).set_index("team_id")
-    assert out.loc[1, "mean_win_pct"] > out.loc[2, "mean_win_pct"]

@@ -4,7 +4,7 @@ and season, and each season's affiliates (which organization each minor-league t
 One row per player and level a season (a player who moved between teams at one level has one
 combined line, listed under his last team and league). With his age, the league (so league
 environments such as the Pacific Coast League's can be taken out) and the counts our batting
-run values need. The raw material for major-league equivalents (bucco.models.milb).
+run values need. The raw material for major-league equivalents.
 
 Levels are MLB's sport ids: 11 Triple-A, 12 Double-A, 13 High-A, 14 Single-A (Low-A). The 2021
 reorganization moved whole leagues between High-A and Low-A, so a level is not the same set of
