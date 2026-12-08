@@ -165,7 +165,10 @@ def prepare(seasons) -> pd.DataFrame:
     df = pp.outcomes(v2.prepare(raw)).reset_index(drop=True)
     del raw
     keep = list(dict.fromkeys([*KEEP, *v2.INPUTS, *OUTCOME, "stand", "rid"]))
-    return df[keep].join(seq, on="rid").drop(columns="rid")
+    df = df[keep].join(seq, on="rid").drop(columns="rid")
+    for c in ("pitch_type", "group", "cls", "stand"):       # memory: a season is ~700,000 rows
+        df[c] = df[c].astype("category")
+    return df
 
 
 def own_donors(df: pd.DataFrame, draws: int, seed: int) -> list[np.ndarray]:
@@ -173,8 +176,8 @@ def own_donors(df: pd.DataFrame, draws: int, seed: int) -> list[np.ndarray]:
     (PREV_COUNT known), one of the same pitcher's pitches in `df` to a batter on the same side
     thrown at the previous pitch's count (with replacement); -1 for the others."""
     rng = np.random.default_rng(seed)
-    at = df.groupby(["mlbam_id", "stand", "balls", "strikes"]).indices
-    want = df.groupby(["mlbam_id", "stand", *PREV_COUNT], dropna=True).indices
+    at = df.groupby(["mlbam_id", "stand", "balls", "strikes"], observed=True).indices
+    want = df.groupby(["mlbam_id", "stand", *PREV_COUNT], observed=True, dropna=True).indices
     out = []
     for _ in range(draws):
         pick = np.full(len(df), -1, dtype=np.int64)
@@ -190,7 +193,7 @@ def donors(df: pd.DataFrame, by: list[str], draws: int, seed: int) -> list[np.nd
     """`draws` arrays, one position per row of `df`: a row drawn (with replacement) from the rows
     sharing its values of `by`."""
     rng = np.random.default_rng(seed)
-    strata = df.groupby(by).indices
+    strata = df.groupby(by, observed=True).indices
     out = []
     for _ in range(draws):
         pick = np.empty(len(df), dtype=np.int64)
@@ -205,7 +208,7 @@ def grades(df: pd.DataFrame, score: np.ndarray, inputs: list[str],
     """Per scored pitch: VALUES (count-neutral expected runs saved), the parts at league
     locations and setups (sw, wh and cs per pitch, q), and the part probabilities as thrown
     (PARTS_AT). Without SEQUENCE in `inputs`, no_seq and own_order equal pitching."""
-    x = df[inputs].to_numpy()
+    x = df[inputs].to_numpy(dtype=np.float32)      # memory; the models fit in float64
     loc = [inputs.index(c) for c in v1.LOCATION]
     seq = [inputs.index(c) for c in SEQUENCE if c in inputs]
     targets = {"sw": df["is_sw"].to_numpy(), "wh": df["is_wh"].to_numpy(),
