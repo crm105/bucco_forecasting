@@ -186,6 +186,16 @@ Four checks, each a place to stop:
 A persistent sequencing grade with a ceiling above refit noise sends Step 6 forward. A pitch-level
 gain without a persistent grade still counts, through (b): cleaner stuff.
 
+**Done 2026-12-08: [pitch_sequencing.md](pitch_sequencing.md).** Previous-pitch setups (including
+tunnel distances) and the pitch number in the plate appearance. Times through the order, pitch
+count in the game and the pitch-choice entropy were not tried.
+- (a): log-loss falls 0.2% after the first pitch, 1% on the called strike.
+- (b): stuff is no steadier.
+- (c): sequencing repeats (0.47 season to season), about an eighth the size of stuff.
+- (d): ceiling 0.02%, and the rate refits tie.
+
+Step 6 does not go forward on the forecast criterion.
+
 ### Step 4: context in the trees
 
 - **Batter:** his prior-season swing, chase, whiff and contact rates (shrunk, no look-ahead) as
@@ -217,7 +227,10 @@ factors its probabilities into a chain of conditionals, each fitted on its own s
 - Compared with the best tree model from Steps 1–4 at pitch level first; carried forward only if
   it wins there.
 
-### Step 6 (only if Step 3 finds a persistent skill): a sequence model
+### Step 6 (only if Step 3 finds a persistent skill with room in the forecast): a sequence model
+
+Step 3 found the skill but no room (2026-12-08); this step stays for describing pitchers, not for
+the forecast.
 
 A small causal transformer (or recurrent network) over the pitches so far in the plate appearance,
 as an encoder in the Step 5 network, in place of the hand-built previous-pitch inputs. The
