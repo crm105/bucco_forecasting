@@ -9,7 +9,7 @@ in the season than over all of it. With his pitches graded (rf_n).
 Inputs for target season t come from the last season before t with grades (2020 has none), so
 nothing after the season before is used: a forecast for t needs season t-1 graded
 (`bucco grade-pitches`). HALF_LIFE 250 was the best window across targets for
-starters and relievers alike (scripts/scan_recent_windows.py).
+starters and relievers alike (scripts/scan_recent_windows.py, at the git tag `pre-cleanup`).
 """
 
 from __future__ import annotations

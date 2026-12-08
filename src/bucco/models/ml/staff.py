@@ -2,9 +2,9 @@
 
 With actual innings, our pitcher rates are calibrated per pitcher but compressed per team: a
 pitcher's teammates' projected quality and his organization's error last season both predict
-his own error, most for pitchers new to the team (scripts/decompose_pitching_compression.py).
-These inputs let the rate model learn that organization effect. For each pitcher and target
-season t, from his Opening Day team (od_team_id):
+his own error, most for pitchers new to the team (scripts/decompose_pitching_compression.py,
+at the git tag `pre-cleanup`). These inputs let the rate model learn that organization
+effect. For each pitcher and target season t, from his Opening Day team (od_team_id):
 
 * org_err9 ("org_error"): the team's error last season (t-1; 2019 for 2021), actual minus
   projected runs per 9 summed over the pitchers who threw for it and had a projection, over
