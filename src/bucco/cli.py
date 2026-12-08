@@ -23,11 +23,10 @@
     bucco backtest [--models constant last_year] [--first-season 2001] [--include-shortened]
     bucco forecast --model last_year [--season 2027] [--as-of 2027-03-01] [--no-save]
     bucco report [--model last_year] [--season 2027] [--as-of 2027-03-15]
-    bucco outlook [--team PIT] [--model steamer_optimized] [--season 2027]
-    bucco scenario --team PIT [--add "Ian Happ" ...] [--remove "Bryan Reynolds" ...]
+    bucco outlook [--team PIT] [--season 2027] [--add "Ian Happ" ...] [--remove "Bryan Reynolds" ...]
     bucco leaderboard [--pirates] [--first-season 2001] [--include-shortened]
-    bucco team-war [--models marcel_staff_optimized steamer_optimized] [--first-season 2012]
-    bucco evaluate [--models marcel_staff_optimized steamer_optimized] [--first-season 2012]
+    bucco team-war [--models ml_il_sim_depth steamer_optimized] [--first-season 2012]
+    bucco evaluate [--models ml_il_sim_depth steamer_optimized] [--first-season 2012]
     bucco fit-ml [--targets pitchers hitters] [--no-save] [--upcoming]
 """
 
@@ -183,7 +182,7 @@ def _team_war(args: argparse.Namespace) -> None:
 
 def _evaluate(args: argparse.Namespace) -> None:
     """Player projections, forecast and rate-vs-playing-time tables for player-projection models."""
-    names = args.models or ["marcel_staff_optimized"]
+    names = args.models or [FRONTIER]
     unknown = set(names) - set(REGISTRY)
     if unknown:
         raise ValueError(f"unknown models {sorted(unknown)}; choose from {sorted(REGISTRY)}")
@@ -332,19 +331,6 @@ def _outlook(args: argparse.Namespace) -> None:
     print(f"Wrote {outlook_render.write_outlook(data)}")
 
 
-def _scenario(args: argparse.Namespace) -> None:
-    """Re-optimize a team's lineup with players added or removed and show what changes."""
-    from bucco.models.scenario import ScenarioError, ScenarioLab
-
-    if not args.add and not args.remove:
-        sys.exit("give at least one --add or --remove")
-    try:
-        lab = ScenarioLab(args.season, args.source)
-        print(lab.run(args.team, add=args.add or (), remove=args.remove or ()).report())
-    except ScenarioError as e:
-        sys.exit(str(e))
-
-
 def _leaderboard(args: argparse.Namespace) -> None:
     results = backtest.load_results(models=REGISTRY)
     print(leaderboard.leaderboard(results, args.first_season, args.include_shortened))
@@ -474,28 +460,16 @@ def main(argv: list[str] | None = None) -> None:
     out = commands.add_parser("outlook", help="write a team outlook page (positions, free agents)")
     out.add_argument("--team", default="PIT", help="team abbreviation (default: PIT)")
     out.add_argument("--model", default=FRONTIER,
-                     help=f"a player-projection model (default: the frontier, {FRONTIER})")
+                     help=f"the model the page explains (only the frontier, {FRONTIER})")
     out.add_argument("--season", type=int, help="default: the latest season with a forecast")
     out.add_argument("--as-of", metavar="YYYY-MM-DD",
                      help="use the saved forecast with this as-of date (default: latest)")
     out.add_argument("--add", action="append", metavar="PLAYER",
                      help="what-if: put this player (name or MLBAM id) on the team's roster and "
-                          "re-run every team's forecast (repeat for several; our own models)")
+                          "re-run every team's forecast (repeat for several)")
     out.add_argument("--remove", action="append", metavar="PLAYER",
                      help="what-if: take this player off the team's roster (repeat for several)")
     out.set_defaults(func=_outlook)
-
-    scen = commands.add_parser("scenario",
-                               help="re-optimize a team's lineup with players added or removed")
-    scen.add_argument("--team", default="PIT", help="team abbreviation (default: PIT)")
-    scen.add_argument("--add", action="append", metavar="PLAYER",
-                      help="a free agent or another team's player, by name or MLBAM id "
-                           "(repeat for several)")
-    scen.add_argument("--remove", action="append", metavar="PLAYER",
-                      help="one of the team's own players (repeat for several)")
-    scen.add_argument("--source", default="steamer", help="projection source (default: steamer)")
-    scen.add_argument("--season", type=int, help="default: the latest projected season")
-    scen.set_defaults(func=_scenario)
 
     board = commands.add_parser("leaderboard", help="show saved backtest results")
     board.add_argument("--pirates", action="store_true", help="also show Pirates errors")
@@ -516,7 +490,7 @@ def main(argv: list[str] | None = None) -> None:
                              help="player projection error (rate, playing time, production), "
                                   "forecast error (team WAR, record) and how much of it is rate "
                                   "or playing time")
-    ev.add_argument("--models", nargs="*", help="default: marcel_staff_optimized")
+    ev.add_argument("--models", nargs="*", help=f"default: the frontier, {FRONTIER}")
     ev.add_argument("--first-season", type=int, default=2012,
                     help="first season scored (default 2012)")
     ev.set_defaults(func=_evaluate)

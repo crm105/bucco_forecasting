@@ -2,35 +2,31 @@
 
 Adding or removing a player and re-running the lineup optimizer shows the whole chain of
 changes, not just the new player's own time: who moves position, who loses PA, and the change in
-team batting WAR. The free-agent screen in the team outlook is built on this.
+team batting WAR. The free-agent screen in the team outlook (bucco.report.outlook_data) is built
+on this; whole-forecast what-ifs are `bucco outlook --add/--remove`.
 
-    lab = ScenarioLab(season=2027)                     # loads one season's projections once
-    change = lab.run("PIT", add=["Ian Happ"], remove=["Bryan Reynolds"])
+    change = compare_lineups(team_inputs, rep_runs, runs_per_win, add=rows, remove=[ids])
     change.gain                                        # team batting WAR, after minus before
     change.pa_change()                                 # PA by player and position, after - before
     change.war_change()                                # WAR by player
     change.losers()                                    # who loses the most PA
     print(change.report())
 
-From the command line: `bucco scenario --team PIT --add "Ian Happ" --remove "Bryan Reynolds"`.
-
-Players can be added from the projection file's unsigned list (free agents) or from another
-team's roster (a trade). Each keeps his own projection; his fatigue curve stays anchored at his
-projected PA. Pitching is not covered: the optimizer only allocates batters.
+Each added player keeps his own projection; his fatigue curve stays anchored at his projected PA.
+Pitching is not covered: the optimizer only allocates batters. (The standalone `bucco scenario`
+command, on the Steamer file's projections, was retired with the git tag `pre-cleanup`.)
 """
 
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pandas as pd
 
-from bucco.config import DUCKDB_PATH
 from bucco.extract.projections import INPUT_DIR
 from bucco.models import lineup_optimizer as lo
 
@@ -169,102 +165,3 @@ def _fold(text: str) -> str:
     """Lower case without accents, for name matching (Rodriguez finds Rodríguez)."""
     return "".join(c for c in unicodedata.normalize("NFKD", str(text))
                    if not unicodedata.combining(c)).casefold().strip()
-
-
-class ScenarioLab:
-    """One season's batters, ready for scenarios: every team's optimizer inputs, the unsigned
-    players, and the league's runs per win and replacement level. Load once, run many."""
-
-    def __init__(self, season: int | None = None, source: str = "steamer",
-                 path=DUCKDB_PATH, projections_dir: Path = INPUT_DIR):
-        if not Path(path).exists():
-            raise RuntimeError(f"{path} not found. Run `bucco extract all` and `bucco build`.")
-        with duckdb.connect(str(path), read_only=True) as con:
-            if season is None:
-                season = int(con.execute("select max(season) from marts.player_projections "
-                                         "where source = ?", [source]).fetchone()[0])
-            batters = con.execute(
-                "select * from marts.player_projections where source = ? and season = ? and "
-                "player_type = 'batter' and team_id is not null and mlbam_id is not null",
-                [source, season]).df()
-            self.positions = con.execute(
-                "select mlbam_id, position, games from marts.player_position_games "
-                "where season = ?", [season]).df()
-            teams = con.execute("select team_id, team_abbr from seeds.teams").df()
-        if batters.empty:
-            raise ScenarioError(f"no {source} batter projections for {season}")
-        self.season, self.source = season, source
-        self.abbr = dict(zip(teams["team_id"], teams["team_abbr"], strict=True))
-        self.team_ids = {a: i for i, a in self.abbr.items()}
-        self.allocations, self.inputs = lo.optimize_league(batters, self.positions)
-        self.runs_per_win = float(self.allocations.attrs["runs_per_win"])
-        self.rep_runs = float(self.allocations.attrs["rep_runs"])
-        self.unsigned = unsigned_players(source, season, "batters", projections_dir)
-        self._unsigned_inputs: pd.DataFrame | None = None
-
-    # -- lookups --
-    def team_id(self, team: str | int) -> int:
-        if isinstance(team, (int, np.integer)):
-            return int(team)
-        try:
-            return self.team_ids[team.upper()]
-        except KeyError:
-            raise ScenarioError(f"unknown team {team!r}") from None
-
-    def team_inputs(self, team: str | int) -> pd.DataFrame:
-        tid = self.team_id(team)
-        return self.inputs[self.inputs["team_id"] == tid].reset_index(drop=True)
-
-    def lineup(self, team: str | int) -> pd.DataFrame:
-        """The team's current optimized allocation (as in the forecast)."""
-        return self.allocations[self.allocations["team_id"] == self.team_id(team)]
-
-    def _all_players(self) -> pd.DataFrame:
-        if self._unsigned_inputs is None:
-            pool = self.unsigned
-            if len(pool):
-                pool = pool[pool["plate_appearances"] > 0]
-            self._unsigned_inputs = (lo.player_inputs(pool.assign(team_id=-1), self.positions)
-                                     if len(pool) else self.inputs.iloc[0:0])
-        return pd.concat([self.inputs, self._unsigned_inputs], ignore_index=True)
-
-    def find(self, player: str | int) -> pd.Series:
-        """One player's optimizer inputs, by mlbam id or name (case and accents ignored; a
-        unique partial match is accepted). team_id is -1 for an unsigned player."""
-        everyone = self._all_players()
-        if isinstance(player, (int, np.integer)) or str(player).isdigit():
-            hit = everyone[everyone["mlbam_id"] == int(player)]
-        else:
-            folded = everyone["player_name"].map(_fold)
-            hit = everyone[folded == _fold(player)]
-            if hit.empty:
-                hit = everyone[folded.str.contains(_fold(player), regex=False)]
-        if len(hit) == 1:
-            return hit.iloc[0]
-        if hit.empty:
-            raise ScenarioError(f"no {self.season} {self.source} batter matches {player!r}")
-        options = ", ".join(f"{r.player_name} ({self.abbr.get(r.team_id, 'unsigned')}, "
-                            f"{r.mlbam_id})" for r in hit.head(8).itertuples())
-        raise ScenarioError(f"{player!r} matches several players: {options}. Use the id.")
-
-    # -- scenarios --
-    def run(self, team: str | int, add: Sequence[str | int] = (),
-            remove: Sequence[str | int] = ()) -> LineupChange:
-        """Re-optimize `team` with players added (free agents or other teams' players) and
-        removed (its own players)."""
-        tid = self.team_id(team)
-        mine = self.team_inputs(tid)
-        out_ids = []
-        for p in remove:
-            row = self.find(p)
-            if row["team_id"] != tid:
-                raise ScenarioError(f"{row['player_name']} is not on {self.abbr.get(tid, tid)}")
-            out_ids.append(int(row["mlbam_id"]))
-        new = [self.find(p) for p in add]
-        for row in new:
-            if row["team_id"] == tid:
-                raise ScenarioError(f"{row['player_name']} is already on {self.abbr[tid]}")
-        add_rows = pd.DataFrame(new).assign(team_id=tid) if new else None
-        return compare_lineups(mine, self.rep_runs, self.runs_per_win, add=add_rows,
-                               remove=out_ids, before=self.lineup(tid).drop(columns="team_id"),
-                               team=self.abbr.get(tid, str(tid)))
