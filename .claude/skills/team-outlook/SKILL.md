@@ -38,13 +38,12 @@ Read the generated page and check these. Report anything odd to the user; do not
 
 For "what if they sign X" or a trade on the frontier, build the page with the move:
 `uv run bucco outlook --team PIT --add "X" [--remove "Y"]` re-runs every team's forecast with it
-(the added player gets the learned playing time he would have on that team). For a quick look at
-"where does Y's playing time go", run
-`uv run bucco scenario --team PIT --add "X" [--remove "Y"]` (or `ScenarioLab` in
-`src/bucco/models/scenario.py` for several scenarios at once) rather than writing a one-off
-script. Explain the chain it prints: who changes position, who loses PA (often bench players
-or replacement level, not the starter at the new player's position) and where the WAR gain
-comes from.
+(the added player gets the learned playing time he would have on that team). The what-if page
+says where Y's playing time goes; for a quick look in Python, `compare_lineups` in
+`src/bucco/models/scenario.py` re-optimizes one team's lineup (its `report()` prints the chain)
+rather than writing a one-off script. Explain the chain: who changes position, who loses PA
+(often bench players or replacement level, not the starter at the new player's position) and
+where the WAR gain comes from.
 
 ## Changing the page
 
