@@ -8,7 +8,8 @@
   then replaces the fielding part with our own projection from Statcast fielding run value
   (player_inputs.statcast_fielding_rates); `apply_drs_blend` takes half of a non-catcher's
   fielding from Defensive Runs Saved (player_inputs.drs_fielding_rates). See
-  docs/R&D/fielding.md.
+  docs/R&D/fielding.md. `apply_play_outfield` (candidate) takes the outfield part from the
+  play-level measure (player_inputs.play_fielding_rates; docs/R&D/fielding_play_model.md).
 * Park fit (shown on the outlook, not in the forecast): how a batter's event mix suits a team's
   park (`batter_profiles`, `park_runs_per_pa`).
 
@@ -98,6 +99,31 @@ def apply_drs_blend(batters: pd.DataFrame, rates: pd.DataFrame, league: pd.DataF
         & out["fld_runs"].notna()
     old = out["fld_runs"].fillna(0.0).astype(float)
     new = (1.0 - weight) * old + weight * r["drs_rate"] * out["pa"].astype(float)
+    rpw = prior_league(out, league)["runs_per_win"].to_numpy()
+    change = (new - old).where(use, 0.0)
+    out["fld_runs"] = out["fld_runs"].where(~use, new)
+    out["def_runs"] = out["def_runs"] + change
+    out["war"] = out["war"] + change / rpw
+    return out
+
+
+def apply_play_outfield(batters: pd.DataFrame, rates: pd.DataFrame,
+                        league: pd.DataFrame) -> pd.DataFrame:
+    """Take the outfield part of each non-catcher's fielding from the play-level measure:
+    (1 - of_share) x fld_runs + of_share x play_rate x PA, moving Def and WAR by the difference
+    at the runs per win of the season before. `rates`: season, mlbam_id, play_rate (runs per
+    PA), of_share (his share of fielding chances in the outfield), is_catcher. Catchers, batters
+    with no fielding runs and batters with no play history keep what they had."""
+    out = batters.copy()
+    r = out[["season", "mlbam_id"]].merge(
+        rates[["season", "mlbam_id", "play_rate", "of_share", "is_catcher"]],
+        on=["season", "mlbam_id"], how="left")
+    r.index = out.index
+    use = r["play_rate"].notna() & ~r["is_catcher"].fillna(False).astype(bool) \
+        & out["fld_runs"].notna()
+    old = out["fld_runs"].fillna(0.0).astype(float)
+    s = r["of_share"].fillna(0.0)
+    new = (1.0 - s) * old + s * r["play_rate"] * out["pa"].astype(float)
     rpw = prior_league(out, league)["runs_per_win"].to_numpy()
     change = (new - old).where(use, 0.0)
     out["fld_runs"] = out["fld_runs"].where(~use, new)

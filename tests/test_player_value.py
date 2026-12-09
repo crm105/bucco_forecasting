@@ -95,3 +95,18 @@ def test_drs_blend_moves_non_catchers_halfway_and_leaves_catchers_alone():
     assert out.loc[2, ["fld_runs", "def_runs", "war"]].tolist() == [4.0, 4.0, 2.5]    # catcher
     assert np.isnan(out.loc[3, "fld_runs"]) and out.loc[3, "def_runs"] == -2.0         # no position
     assert out.loc[4, ["fld_runs", "def_runs", "war"]].tolist() == [1.0, 3.0, 2.0]    # no DRS
+
+
+def test_play_outfield_replaces_the_outfield_share_of_fielding():
+    batters = pd.DataFrame({"season": [2024] * 4, "mlbam_id": [1, 2, 3, 4],
+                            "pa": [600.0, 500.0, 500.0, 400.0], "def_runs": [5.0, 4.0, 2.0, 3.0],
+                            "fld_runs": [6.0, 4.0, 2.0, 1.0], "war": [3.0, 2.5, 2.0, 2.0]})
+    rates = pd.DataFrame({"season": [2024] * 3, "mlbam_id": [1, 2, 3],
+                          "play_rate": [0.02, 0.02, 0.02], "of_share": [0.5, 1.0, 0.0],
+                          "is_catcher": [False, True, False]})
+    out = pv.apply_play_outfield(batters, rates, LEAGUE).set_index("mlbam_id")
+    # 0.5 x 6 + 0.5 x (0.02 x 600) = 9: fielding +3, Def +3, WAR +0.3 at 2023's 10 runs a win
+    assert out.loc[1, ["fld_runs", "def_runs", "war"]].tolist() == pytest.approx([9.0, 8.0, 3.3])
+    assert out.loc[2, ["fld_runs", "def_runs", "war"]].tolist() == [4.0, 4.0, 2.5]    # catcher
+    assert out.loc[3, ["fld_runs", "def_runs", "war"]].tolist() == [2.0, 2.0, 2.0]    # infielder
+    assert out.loc[4, ["fld_runs", "def_runs", "war"]].tolist() == [1.0, 3.0, 2.0]    # no plays

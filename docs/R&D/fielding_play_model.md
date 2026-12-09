@@ -197,3 +197,45 @@ outcome (all balls, road 0.309 → 0.286 on outs). Whether a ball that falls is 
 or triple adds variance the fielder mostly doesn't control (runner, carom, park); the outs credit
 keeps only the part he does. Keep the outs credit. The run-value outcome stays in the scoreboard:
 every measure tracks it more closely than the outs outcome.
+
+## Outfield from the play measure in the frontier (2026-12-09): no gain in wins
+
+Candidate `ml_il_sim_depth_play` (registry, this branch only): the frontier with the outfield
+part of each non-catcher's fielding from the play measure (v2 with the ballpark, teammates'
+outs free): `(1 − s) × production + s × play_rate × PA`, s = his 3:2:1 share of chances in the
+outfield (`player_inputs.play_fielding_rates`, `player_value.apply_play_outfield`). Ballast
+1,000 PA, Statcast's, not the best of the grid below.
+
+`calibrate.py`, correlation of the team projection with team runs saved in run values,
+2017–2026 without 2020 (n/9 = seasons better than production; slope of outcome on projection,
+where about 0.5 is calibrated because each outcome covers half a team's balls):
+
+| Team projection | Road | Home vs visitors | Slope, road / home |
+| --- | --- | --- | --- |
+| Production | 0.315 | 0.204 | 0.61 / 0.56 |
+| Outfield from play, ballast 500 | 0.355 (7/9) | 0.224 (5/9) | 0.65 / 0.59 |
+| Outfield from play, ballast 1,000 | 0.350 (7/9) | 0.223 (6/9) | 0.71 / 0.64 |
+| Outfield from play, ballast 2,000 | 0.337 (6/9) | 0.218 (6/9) | 0.75 / 0.69 |
+| Outfield half play, ballast 1,000 | 0.338 (7/9) | 0.217 (6/9) | 0.68 / 0.62 |
+
+Wins backtest, RMSE in wins, seasons the play measure touches (2017–2026 without 2020):
+
+| | 2017 | 2018 | 2019 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 | All |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Frontier | 8.83 | 9.75 | 8.67 | 10.81 | 9.69 | 10.47 | 8.00 | 9.27 | 10.54 | 9.602 |
+| Outfield from play | 8.96 | 9.92 | 8.74 | 10.85 | 9.66 | 10.41 | 7.96 | 9.19 | 10.61 | 9.631 |
+
+All seasons 9.31 → 9.33; better in 4 of 9 touched seasons. It moves forecasts little (sd 0.44
+wins). Pre-2017 seasons, which it cannot touch, differ by up to 0.02, a measure of run-to-run
+noise. The early seasons, with one to three seasons of play history, lose; 2022–2025 gain; 2026
+loses. The team fielding gain does not reach wins. Not adopted.
+
+## Player–park fit (2026-12-09): no room
+
+`park_fit.py`: outfield credit per chance on player-season-park cells against preseason skill
+and skill × park difficulty (the park's main effect on outfield chances, leave one season out),
+weighted by chances, standard errors clustered by player. b (skill × difficulty) −2.5 (2.9);
+2017–2021 −0.7 (3.8), 2022–2026 −4.2 (3.5): no sign that range matters more in harder parks.
+Applied at each team's home park the term moves team runs by sd 0.14 (max 1.4). With the
+earlier finding that a player's home gap does not travel to his new park, the fit term is
+closed.

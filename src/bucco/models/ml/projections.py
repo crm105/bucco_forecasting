@@ -88,7 +88,8 @@ def batter_frame(preds: pd.DataFrame, ids: pd.DataFrame, pos: pd.DataFrame,
 
 
 def batter_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH,
-                       drs_weight: float | None = None) -> pd.DataFrame:
+                       drs_weight: float | None = None,
+                       play_outfield: bool = False) -> pd.DataFrame:
     """Every rostered hitter with a learned PA (season, mlbam_id, player_name, age, pa, off_runs,
     def_runs, fld_runs, bsr, war, has_position)."""
     from bucco.models.ml import hitters as mlh
@@ -103,7 +104,8 @@ def batter_projections(preds: pd.DataFrame | None = None, path=DUCKDB_PATH,
     out = batter_frame(preds, ids, positional_rates(path), league)
     out = pv.apply_external_def(out, external_def_rates(path=path), league)
     out = pv.apply_fielding_rates(out, statcast_fielding_rates(path), league)
-    return _with_drs(out, drs_weight, league, path)
+    out = _with_drs(out, drs_weight, league, path)
+    return _with_play(out, league, path) if play_outfield else out
 
 
 def _with_drs(batters: pd.DataFrame, weight: float, league: pd.DataFrame,
@@ -117,6 +119,17 @@ def _with_drs(batters: pd.DataFrame, weight: float, league: pd.DataFrame,
         return batters
 
     return pv.apply_drs_blend(batters, drs_fielding_rates(path), league, weight)
+
+
+def _with_play(batters: pd.DataFrame, league: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataFrame:
+    """batters with the outfield part of non-catchers' fielding from the play-level measure
+    (player_value.apply_play_outfield; candidate, docs/R&D/fielding_play_model.md)."""
+    from bucco.models.player_inputs import drs_fielding_rates, play_fielding_rates
+
+    rates = play_fielding_rates(path, reg_pa=1000.0).merge(
+        drs_fielding_rates(path)[["season", "mlbam_id", "is_catcher"]],
+        on=["season", "mlbam_id"], how="left")
+    return pv.apply_play_outfield(batters, rates, league)
 
 
 def pitcher_frame(preds: pd.DataFrame, ids: pd.DataFrame, league: pd.DataFrame) -> pd.DataFrame:
@@ -167,7 +180,8 @@ NOMINAL = {"batting": 600.0, "pitching": 180.0}     # playing time a rate is com
 
 
 def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH,
-                     drs_weight: float | None = None) -> dict[str, pd.DataFrame]:
+                     drs_weight: float | None = None,
+                     play_outfield: bool = False) -> dict[str, pd.DataFrame]:
     """PlayerData.rates: every player with a learned rate who is on no preseason roster (season,
     mlbam_id, rate: WAR per PA or inning, runs_rate: offense runs per PA or runs above average per
     inning), computed as for a rostered player at a nominal playing time. Players the learned
@@ -196,6 +210,8 @@ def off_roster_rates(roster: pd.DataFrame, path=DUCKDB_PATH,
     b = pv.apply_external_def(b, external_def_rates(path=path), league)
     b = pv.apply_fielding_rates(b, statcast_fielding_rates(path), league)
     b = _with_drs(b, drs_weight, league, path)
+    if play_outfield:
+        b = _with_play(b, league, path)
     off_p = off(mlp.load_rate_all(mlp.PREDICTIONS_OWN)
                 .dropna(subset=["ml_runs9"]), "pitcher") \
         .assign(ml_ip=NOMINAL["pitching"])
@@ -236,7 +252,8 @@ def placed_predictions(roster: pd.DataFrame, path=DUCKDB_PATH
     return out[0], out[1]
 
 
-def load_ml_data(injury_sims: int, path=DUCKDB_PATH, drs_weight: float | None = None):
+def load_ml_data(injury_sims: int, path=DUCKDB_PATH, drs_weight: float | None = None,
+                 play_outfield: bool = False):
     """PlayerData for the frontier (ml_il_sim_depth): the learned projections on each team's
     Opening Day 40-man roster, international signings' first season from their contracts
     (bucco.models.ml.international), both optimizers re-run over the learned injured-list draws
@@ -245,7 +262,8 @@ def load_ml_data(injury_sims: int, path=DUCKDB_PATH, drs_weight: float | None = 
     organization's projected depth (bucco.models.depth_credit); anyone a roster move puts on a
     team gets learned playing time there (`placed_predictions`); rates for players on no roster
     (`off_roster_rates`). Non-catchers' fielding is half Statcast, half Defensive Runs Saved
-    (`drs_weight`, default player_inputs.DRS_WEIGHT; docs/R&D/fielding.md)."""
+    (`drs_weight`, default player_inputs.DRS_WEIGHT; docs/R&D/fielding.md). `play_outfield`
+    (candidate): the outfield part from the play-level measure (`_with_play`)."""
     from bucco.models import depth_credit
     from bucco.models import lineup_optimizer as lo
     from bucco.models import staff_optimizer as so
@@ -262,10 +280,10 @@ def load_ml_data(injury_sims: int, path=DUCKDB_PATH, drs_weight: float | None = 
                            "from marts.team_matchups").df()
     bat_preds, pit_preds = placed_predictions(roster, path)
     bat_preds, pit_preds = intl.adjust(bat_preds, pit_preds, path)
-    batters = on_rosters(batter_projections(bat_preds, path, drs_weight), roster,
+    batters = on_rosters(batter_projections(bat_preds, path, drs_weight, play_outfield), roster,
                          "batter")
     pitchers = on_rosters(pitcher_projections(pit_preds, path), roster, "pitcher")
-    rates = off_roster_rates(roster, path, drs_weight)
+    rates = off_roster_rates(roster, path, drs_weight, play_outfield)
     return PlayerData(batters, pitchers, positions, source="learned", matchups=matchups,
                       optimizer_options={**lo.RELATIVE, "dh_age": lo.DH_AGE_CREDIT},
                       injury_sims=injury_sims, leverage=so.LEVERAGE,
@@ -280,3 +298,12 @@ def make_ml_il_sim_depth_model():
     from bucco.models.player_inputs import IL_SIMS
 
     return DepthChartModel(load_ml_data(IL_SIMS), name="ml_il_sim_depth")
+
+
+def make_ml_il_sim_depth_play_model():
+    """Factory for the registry: candidate, the frontier with the outfield part of fielding from
+    the play-level measure (docs/R&D/fielding_play_model.md)."""
+    from bucco.models.depth_chart_model import DepthChartModel
+    from bucco.models.player_inputs import IL_SIMS
+
+    return DepthChartModel(load_ml_data(IL_SIMS, play_outfield=True), name="ml_il_sim_depth_play")

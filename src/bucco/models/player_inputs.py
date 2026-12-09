@@ -121,6 +121,43 @@ def drs_fielding_rates(path=DUCKDB_PATH, weights: tuple = FIELDING_WEIGHTS,
     return tot[["season", "mlbam_id", "drs_rate", "is_catcher"]]
 
 
+PLAY_REG_PA = 2000.0         # PA of zero play-level fielding added in; docs/R&D/fielding_play_model.md
+OUTFIELD = (7, 8, 9)
+
+
+def play_fielding_rates(path=DUCKDB_PATH, weights: tuple = FIELDING_WEIGHTS,
+                        reg_pa: float = PLAY_REG_PA, plays=None) -> pd.DataFrame:
+    """season (target), mlbam_id, play_rate, of_share: each batter's play-level fielding runs
+    per PA (scripts/fielding_play_model/plays_v2.py, the model with the ballpark; teammates'
+    outs cost nothing) over the three seasons before (`weights`, last first) with `reg_pa` PA of
+    zero added in, and his weighted share of fielding chances in the outfield. Seasons before
+    the plays file (2016) or players with no plays are absent. `plays`: the plays file, read
+    from the derived cache when None."""
+    from bucco.config import CACHE_DIR
+
+    if plays is None:
+        plays = pd.read_parquet(CACHE_DIR / "derived" / "fielding_plays_v2.parquet",
+                                columns=["season", "mlbam_id", "pos", "made", "out", "q_park",
+                                         "pout_park", "opp"])
+    credit = (plays["made"] * (1.0 - plays["pout_park"])).where(plays["out"] == 1,
+                                                                 -plays["q_park"])
+    p = plays.assign(runs=0.8 * credit,
+                     of_opp=plays["opp"].where(plays["pos"].isin(OUTFIELD), 0.0))
+    per = p.groupby(["season", "mlbam_id"], as_index=False)[["runs", "opp", "of_opp"]].sum()
+    with duckdb.connect(str(path), read_only=True) as con:
+        pa = con.sql("select season, mlbam_id, pa from marts.player_batting_seasons "
+                     "where not is_pitcher and pa > 0").df()
+    per = per.merge(pa, on=["season", "mlbam_id"])
+    parts = [per.assign(season=per["season"] + k, runs=w * per["runs"], wpa=w * per["pa"],
+                        opp=w * per["opp"], of_opp=w * per["of_opp"])
+             for k, w in enumerate(weights, 1)]
+    tot = pd.concat(parts).groupby(["season", "mlbam_id"], as_index=False)[
+        ["runs", "wpa", "opp", "of_opp"]].sum()
+    tot["play_rate"] = tot["runs"] / (tot["wpa"] + reg_pa)
+    tot["of_share"] = tot["of_opp"] / tot["opp"].where(tot["opp"] > 0)
+    return tot[["season", "mlbam_id", "play_rate", "of_share"]].fillna({"of_share": 0.0})
+
+
 @lru_cache(maxsize=1)
 def park_fit_inputs(path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """(batter profiles, team parks, league constants) for the outlook's park fit. Team parks for
