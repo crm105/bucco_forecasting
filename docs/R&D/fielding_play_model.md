@@ -508,3 +508,37 @@ second does) by each role's true split-half variance: starter 5.0e-4 (r 0.18), p
 Every infield position gains reliability with validity kept or up: double plays are a real,
 shared skill of starter and pivot that the outs credit missed. Adopted: v4rd is the version to
 use.
+
+## Joint estimation of fielders (2026-12-09): more reliable, less valid; not adopted
+
+Two joint fits, each on each season's odd and even games separately, scored by `reliability.py`
+on the outs credit alone (no receiving or double plays), against v4's rule-based credit.
+
+1. `joint.py`: ridge regression of each ball's team surprise (out − P(out)) on its fielders'
+   shares, a per-chance skill per player-season, penalty λ chances (100, 400, 1,600).
+2. `joint_mnl.py`: a multinomial on who starts the out, each fielder's skill shifting his class
+   against his neighbours' (log-odds, prior sd τ = 0.075, 0.15, 0.3); credit = outs he adds
+   over an average fielder with average teammates.
+
+| | v4 (rule) | Ridge, λ 400 | Multinomial, τ 0.15 |
+| --- | --- | --- | --- |
+| Infield reliability | 0.420 | 0.457 | **0.556** |
+| Infield vs Statcast / DRS | **0.502 / 0.744** | 0.476 / 0.696 | 0.459 / 0.677 |
+| Outfield reliability | 0.481 | 0.489 | **0.668** |
+| Outfield vs Statcast / DRS | **0.704 / 0.811** | 0.674 / 0.776 | 0.662 / 0.704 |
+| 1B reliability | 0.218 | 0.197 | **0.551** |
+| All vs Statcast / DRS | **0.569 / 0.761** | 0.517 / 0.701 | 0.469 / 0.641 |
+
+Other settings move along the same line (more shrinkage: slightly more reliable, slightly less
+valid). Both raise reliability and lower agreement with both outside measures at every
+position, so the extra reliability is persistent structure that is not run value:
+
+- The ridge fits only whether the team made an out, so it drops who made it; each ball's team
+  surprise also carries what every teammate shares and keeps all season (pitchers' contact,
+  team positioning).
+- The multinomial rewards a fielder's share of the catchable balls. Who takes the ball between
+  centre and the corners, or short and third, is persistent (priority, positioning) but an out
+  taken from a teammate who would have made it is worth nothing. That is what the
+  teammates'-outs-free rule removed, and the multinomial puts it back.
+
+Reliability alone can be gamed; validity has to move with it. The rule-based credit stays.
