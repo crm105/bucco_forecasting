@@ -98,3 +98,32 @@ Speed and base-out state: small, consistent gains; alone the measure now ties pr
 games. The ballpark removes the park signature without losing outcome signal; part of the old
 year-to-year reliability was the park repeating. Every fold hit the 500-iteration cap, so the
 models are likely underfit.
+
+### Iteration cap and the infield / outfield split (2026-12-09)
+
+With the cap raised to 3,000, early stopping ends every fold at 501–658 rounds. Log loss moves
+0.5310 → 0.5305 (no park) and 0.5277 → 0.5273 (park), and every scoreboard figure moves by
+0.003 or less. The 500-round models were not meaningfully underfit.
+
+`scoreboard.py` now also splits the team outcomes into infield (ground balls and popups) and
+outfield (fly balls and line drives). Each player's projection is weighted by his share of
+opportunities at infield or outfield positions, the same weighting for every measure.
+
+Correlation of preseason projection with team runs saved, 2017–2026 without 2020, non-catchers
+(n/9 = seasons better than production; the 3,000-round fits are within 0.003 of these):
+
+| | Production | v1 | + speed, base-out | + ballpark (skill) |
+| --- | --- | --- | --- | --- |
+| Infield, road | **0.298** | 0.218 | 0.219 | 0.219 |
+| Infield, home vs visitors | **0.240** | 0.169 | 0.176 | 0.173 |
+| Outfield, road | 0.213 | 0.217 | 0.227 | **0.266** (6/9) |
+| Outfield, home vs visitors | **0.115** | 0.091 | 0.096 | 0.092 |
+
+Speed and base-out state do not help the infield, where the play model is well behind
+production and adding it as a third component doesn't help (thirds 0.292). All of the play
+model's edge is in the outfield, and it comes from separating the park: walls and dimensions
+are real outfield park effects. Home vs visitors in the outfield doesn't improve, as expected
+while the player–park fit is not modelled.
+
+Next: use the play model for outfielders only, then add the player–park fit term so it can win
+at home too.

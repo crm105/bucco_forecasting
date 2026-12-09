@@ -12,6 +12,9 @@ Scores each measure in MEASURES on:
      that season, per ball (park main effect removed: skill plus fit to the park)
    Each also blended in thirds with Statcast and DRS (the measure rescaled to Statcast's spread),
    against production (Statcast and DRS, half each).
+4. the same team outcomes split infield / outfield: ground balls and popups against air balls
+   (fly balls and line drives). Each player's projection is split by his share of opportunities
+   at infield and outfield positions that season, the same split for every measure.
 """
 import duckdb
 import numpy as np
@@ -35,9 +38,9 @@ def load_v1():
     return p[["season", "mlbam_id", "pos", "home", "credit", "opp"]]
 
 
-def load_v2(col):
+def load_v2(col, file="fielding_plays_v2.parquet"):
     def f():
-        p = pd.read_parquet(DERIVED / "fielding_plays_v2.parquet")
+        p = pd.read_parquet(DERIVED / file)
         return p.assign(credit=p["made"] - p[col])[["season", "mlbam_id", "pos", "home", "credit",
                                                     "opp"]]
     return f
@@ -47,6 +50,10 @@ MEASURES = {"v1": load_v1}
 if (DERIVED / "fielding_plays_v2.parquet").exists():
     MEASURES["v2 speed+base-out"] = load_v2("q_nopark")
     MEASURES["v2 + park (skill)"] = load_v2("q_park")
+for f in sorted(DERIVED.glob("fielding_plays_v2_it*.parquet")):
+    it = f.stem.split("_it")[1]
+    MEASURES[f"v2 speed+base-out, {it} it"] = load_v2("q_nopark", f.name)
+    MEASURES[f"v2 + park, {it} it"] = load_v2("q_park", f.name)
 
 with duckdb.connect(str(DUCKDB_PATH), read_only=True) as con:
     pa = con.sql("select season, mlbam_id, pa, last_team_id as team_id, num_teams "
@@ -67,23 +74,36 @@ for r in teams.itertuples():
 rows = []
 for s in SEASONS:
     d = pd.read_parquet(PITCHES_DIR / f"season={s}.parquet",
-                        columns=["type", "events", "des", "home_team", "away_team", "inning_topbot"])
+                        columns=["type", "events", "des", "home_team", "away_team", "inning_topbot",
+                                 "bb_type"])
     d = d[(d["type"] == "X") & d["events"].isin(OUTS | NOT)
           & ~d["des"].str.contains("bunt", case=False, na=False)]
     home_fields = (d["inning_topbot"] == "Top").to_numpy()
     rows.append(pd.DataFrame({"season": s, "park": d["home_team"].map(abbr).to_numpy(),
                               "team_id": np.where(home_fields, d["home_team"], d["away_team"]),
-                              "home": home_fields, "hit": d["events"].isin(NOT).to_numpy()}))
+                              "home": home_fields, "hit": d["events"].isin(NOT).to_numpy(),
+                              "bb_type": d["bb_type"].to_numpy()}))
 bip = pd.concat(rows)
 bip["team_id"] = bip["team_id"].map(abbr)
-lg = bip.groupby("season")["hit"].mean()
-road = bip[~bip["home"]].groupby(["season", "team_id"])["hit"].agg(["sum", "count"])
-road["road"] = RUNS_PER_OUT * (road["count"] * road.index.get_level_values(0).map(lg) - road["sum"])
-h = bip.groupby(["season", "park", "home"])["hit"].agg(["mean", "count"]).unstack("home")
-hv = pd.DataFrame({"home_vs_visitors": RUNS_PER_OUT * h[("count", True)]
-                   * (h[("mean", False)] - h[("mean", True)])})
-hv.index = hv.index.set_names(["season", "team_id"])
-outcome = road[["road"]].join(hv).reset_index()
+bip["grp"] = bip["bb_type"].map({"ground_ball": "IF", "popup": "IF",
+                                 "fly_ball": "OF", "line_drive": "OF"})
+
+
+def outcomes(b, sfx=""):
+    lg = b.groupby("season")["hit"].mean()
+    road = b[~b["home"]].groupby(["season", "team_id"])["hit"].agg(["sum", "count"])
+    road["road" + sfx] = RUNS_PER_OUT * (road["count"] * road.index.get_level_values(0).map(lg)
+                                         - road["sum"])
+    h = b.groupby(["season", "park", "home"])["hit"].agg(["mean", "count"]).unstack("home")
+    hv = pd.DataFrame({"home_vs_visitors" + sfx: RUNS_PER_OUT * h[("count", True)]
+                       * (h[("mean", False)] - h[("mean", True)])})
+    hv.index = hv.index.set_names(["season", "team_id"])
+    return road[["road" + sfx]].join(hv)
+
+
+outcome = outcomes(bip).join(outcomes(bip[bip["grp"] == "IF"], " IF")) \
+    .join(outcomes(bip[bip["grp"] == "OF"], " OF")).reset_index()
+YS = [c for c in outcome.columns if c not in ("season", "team_id")]
 
 S = statcast_fielding_rates()
 D = drs_fielding_rates()
@@ -99,15 +119,22 @@ def project(plays, k=2000.0):
     return t.assign(H=t["r"] / (t["p"] + k))[["season", "mlbam_id", "H"]]
 
 
-def team_table(plays):
+def team_table(plays, grp=None):
+    """Team projection against outcomes; grp 'IF' or 'OF' weights each player's projected runs
+    by his share of opportunities at that group's positions in the season."""
     P = pts[pts["season"].isin(SEASONS)].merge(S, how="left").merge(D, how="left") \
         .merge(project(plays), how="left")
     P = P[~P["is_catcher"].fillna(False).astype(bool)].fillna({"fld_rate": 0, "drs_rate": 0, "H": 0})
+    w = P["pa_team"]
+    if grp is not None:
+        o = plays.groupby(["season", "mlbam_id", "grp"])["opp"].sum().unstack("grp", fill_value=0)
+        share = (o[grp] / o.sum(axis=1)).rename("share").reset_index()
+        w = w * P[["season", "mlbam_id"]].merge(share, how="left")["share"].fillna(0).to_numpy()
     for c in ("fld_rate", "drs_rate", "H"):
-        P[c] = P[c] * P["pa_team"]
+        P[c] = P[c] * w
     T = P.groupby(["season", "team_id"], as_index=False)[["fld_rate", "drs_rate", "H"]].sum() \
         .merge(outcome, on=["season", "team_id"])
-    for c in ("fld_rate", "drs_rate", "H", "road", "home_vs_visitors"):
+    for c in ("fld_rate", "drs_rate", "H", *YS):
         T[c] = T[c] - T.groupby("season")[c].transform("mean")
     T["Hs"] = T["H"] * T["fld_rate"].std() / T["H"].std()
     return T
@@ -144,19 +171,21 @@ for name, loader in MEASURES.items():
                     suffixes=("", "_n"))
         m = m[~m["season"].isin([2019, 2020])]
         sig[grp] = m["gap"].corr(m["gap_n"])
-    T = team_table(plays)
-    prod = 0.5 * T["fld_rate"] + 0.5 * T["drs_rate"]
-    thirds = (T["fld_rate"] + T["drs_rate"] + T["Hs"]) / 3
     row = {"measure": name, "vs Savant range": v["credit"].corr(v["range_runs"]),
            "year-to-year": yty, "sd runs": RUNS_PER_OUT * v["credit"].std(),
            "park sig IF": sig["IF"], "park sig OF": sig["OF"]}
-    for y in ("road", "home_vs_visitors"):
-        rp, base, _ = corrs(T, prod, y)
-        rh, _, bh = corrs(T, T["H"], y, base)
-        rt, _, bt = corrs(T, thirds, y, base)
-        row[f"{y}: production"] = f"{rp:.3f}"
-        row[f"{y}: alone"] = f"{rh:.3f}{bh}"
-        row[f"{y}: thirds"] = f"{rt:.3f}{bt}"
+    for grp in (None, "IF", "OF"):
+        T = team_table(plays, grp)
+        prod = 0.5 * T["fld_rate"] + 0.5 * T["drs_rate"]
+        thirds = (T["fld_rate"] + T["drs_rate"] + T["Hs"]) / 3
+        for y in ("road", "home_vs_visitors"):
+            y = y if grp is None else f"{y} {grp}"
+            rp, base, _ = corrs(T, prod, y)
+            rh, _, bh = corrs(T, T["H"], y, base)
+            rt, _, bt = corrs(T, thirds, y, base)
+            row[f"{y}: production"] = f"{rp:.3f}"
+            row[f"{y}: alone"] = f"{rh:.3f}{bh}"
+            row[f"{y}: thirds"] = f"{rt:.3f}{bt}"
     report.append(row)
     print(f"scored {name}", flush=True)
 

@@ -8,10 +8,16 @@ classifiers on the same folds:
 For a fielder at position j on a ball: made = 1[j started the out];
   skill credit  = made - q_park[j]          (the park's main effect taken out)
   park effect   = q_park[j] - q_nopark[j]   (what this park did to his chance on this ball)
-Writes data/cache/derived/fielding_plays_v2.parquet, one row per fielder and ball he had a
-plausible share of (q_park[j] / P(out) > 0.02): game_date, season, game_pk, home (his team is at
+
+    uv run python scripts/fielding_play_model/plays_v2.py [max_iter]
+
+max_iter caps the boosting rounds (default 500; early stopping on a 10% validation split).
+Writes data/cache/derived/fielding_plays_v2.parquet (fielding_plays_v2_it<max_iter>.parquet for
+any other cap), one row per fielder and ball he had a plausible share of (q_park[j] / P(out) > 0.02): game_date, season, game_pk, home (his team is at
 home), team_id (fielding team), venue_id, mlbam_id, pos, made, q_park, q_nopark, opp.
 """
+import sys
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier as HGB
@@ -20,7 +26,9 @@ from sklearn.model_selection import KFold
 from bucco.config import CACHE_DIR
 
 PITCHES_DIR = CACHE_DIR / "savant" / "pitches"
-OUT = CACHE_DIR / "derived" / "fielding_plays_v2.parquet"
+MAX_ITER = int(sys.argv[1]) if len(sys.argv) > 1 else 500
+OUT = CACHE_DIR / "derived" / ("fielding_plays_v2.parquet" if MAX_ITER == 500
+                               else f"fielding_plays_v2_it{MAX_ITER}.parquet")
 OUTS = {"field_out", "force_out", "grounded_into_double_play", "double_play", "sac_fly",
         "fielders_choice_out", "fielders_choice", "sac_fly_double_play", "triple_play"}
 NOT_OUTS = {"single", "double", "triple", "field_error"}
@@ -79,7 +87,7 @@ for name, feats in SPECS.items():
         if is_cat:
             X[X[:, c] < 0, c] = np.nan
     for tr, te in kf.split(d):
-        m = HGB(max_iter=500, min_samples_leaf=200, learning_rate=0.05, early_stopping=True,
+        m = HGB(max_iter=MAX_ITER, min_samples_leaf=200, learning_rate=0.05, early_stopping=True,
                 categorical_features=cat, random_state=0).fit(X[tr], d["cls"].to_numpy()[tr])
         pr = m.predict_proba(X[te])
         for ci, cls in enumerate(m.classes_):
