@@ -1,6 +1,8 @@
 """Cross-yardstick table: each fielding projection against each measured fielding next season.
 
-    uv run python scripts/fielding_play_model/cross_yardstick.py
+    uv run python scripts/fielding_play_model/cross_yardstick.py [plays file]
+
+The plays file (in data/cache/derived) defaults to fielding_plays_v2.parquet.
 
 Player-seasons 2017-2026 without 2020, non-catchers, 200+ PA, measured by all three:
   measured  Statcast fielding runs; DRS (centered on the league's rate per PA each season); play
@@ -12,6 +14,8 @@ Correlation, season-centered. A projection scored against its own source is infl
 source's persistent quirks; the informative cells use a yardstick built by a different method.
 Split by the player's outfield share of chances that season (outfielders: at least half).
 """
+import sys
+
 import duckdb
 import numpy as np
 import pandas as pd
@@ -34,7 +38,8 @@ with duckdb.connect(str(DUCKDB_PATH), read_only=True) as con:
 lg = m.groupby("season")["drs"].sum() / m.groupby("season")["pa"].sum()
 m["m_drs"] = m["drs"] - m["pa"] * m["season"].map(lg)
 
-plays = pd.read_parquet(CACHE_DIR / "derived" / "fielding_plays_v2.parquet",
+FILE = sys.argv[1] if len(sys.argv) > 1 else "fielding_plays_v2.parquet"
+plays = pd.read_parquet(CACHE_DIR / "derived" / FILE,
                         columns=["season", "mlbam_id", "pos", "made", "out", "q_park",
                                  "pout_park", "opp"])
 credit = (plays["made"] * (1 - plays["pout_park"])).where(plays["out"] == 1, -plays["q_park"])
@@ -45,7 +50,8 @@ m = m.merge(pl[["season", "mlbam_id", "m_play", "of_share_now"]], on=["season", 
 
 D = drs_fielding_rates()
 m = m.merge(statcast_fielding_rates(), how="left").merge(D, how="left") \
-    .merge(play_fielding_rates(reg_pa=1000.0)[["season", "mlbam_id", "play_rate"]], how="left")
+    .merge(play_fielding_rates(reg_pa=1000.0, plays=plays)[["season", "mlbam_id", "play_rate"]],
+           how="left")
 m = m[m["season"].isin(SEASONS) & (m["pa"] >= 200) & ~m["is_catcher"].fillna(False)]
 m = m.dropna(subset=["m_statcast", "drs", "m_play", "fld_rate", "drs_rate", "play_rate"])
 m["p_statcast"] = m["fld_rate"] * m["pa"]

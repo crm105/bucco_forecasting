@@ -340,3 +340,41 @@ off-diagonal cells are the fair comparisons.
 Infield variants on the wins proxy (`advance_eval.py`; frontier 9.602): infield from half DRS,
 half play 9.586 (6/9); infield from DRS 9.584 (6/9); infield thirds 9.596. Gains of 0.02 are
 within run-to-run noise. Not taken to a backtest.
+
+## Less noise: a reliability yardstick and hit distance (2026-12-09)
+
+`reliability.py` is a fast noise check (seconds, no projection): split-half reliability (a
+player-season's credit in odd vs even games, 40+ chances in each half, stepped up to a full
+season) and same-season validity against Statcast and DRS, by infield and outfield. A fix that
+lowers noise should raise reliability without losing validity.
+
+`plays_v4.py` adds Statcast's projected distance (`hit_distance_sc`) to the model with the
+ballpark: v4 for air balls only; v5 (`all`) for ground balls too, where it is the first bounce
+(it follows launch angle, 99th percentile 142 feet, and within exit-velocity and launch-angle
+bins hits and outs differ by only a few feet).
+
+| | v2 | v4, air-ball distance | v5, all balls |
+| --- | --- | --- | --- |
+| Log loss | 0.528 | **0.487** | 0.494 |
+| Infield reliability (full season) | 0.406 | **0.420** | 0.417 |
+| Infield vs Statcast / DRS | 0.490 / 0.731 | **0.502 / 0.744** | 0.499 / 0.741 |
+| Outfield reliability (full season) | 0.404 | 0.481 | **0.486** |
+| Outfield vs Statcast / DRS | 0.657 / 0.788 | 0.704 / 0.811 | **0.704 / 0.813** |
+
+Distance on fly balls is the largest gain on the play model yet: a fifth more signal per season in
+the outfield with validity up, so the old model was charging outfielders for mis-estimated
+difficulty. The ground-ball first bounce adds nothing beyond launch angle and exit velocity; v4
+is the version to use.
+
+Cross-yardstick with v4 (`cross_yardstick.py fielding_plays_v4.parquet`), outfielders:
+
+| Projection ↓ / measured → | Statcast | DRS | Play (v4) |
+| --- | --- | --- | --- |
+| Statcast | *0.643* | **0.439** | **0.447** |
+| DRS | **0.494** | *0.444* | 0.419 |
+| Play, v2 → v4 | 0.430 → 0.455 | 0.362 → 0.376 | *0.346 → 0.389* |
+
+The play projection improves on every yardstick but still trails Statcast in the outfield: with
+distance and hang time it is converging on what Statcast's catch probability already uses, minus
+the fielder's starting position. In the infield v4 is unchanged (vs DRS 0.393, vs Statcast
+0.295).
