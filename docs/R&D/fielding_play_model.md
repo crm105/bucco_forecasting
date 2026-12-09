@@ -303,3 +303,40 @@ information is not about runs on balls in play that our outcome missed. What rem
 team-level factor fielding stands in for (explanation 2), or something production's numbers
 carry outside fielding altogether. The next test is whether production's projected fielding
 predicts the error in runs scored or runs allowed.
+
+## Cross-yardstick table (2026-12-09)
+
+Hitter WAR accuracy can't judge the play measure: the fielding part of measured WAR is the mean
+of Statcast and DRS, so production forecasts its own yardstick. `cross_yardstick.py` scores
+each preseason projection (rate × the season's PA) against each measured fielding: Statcast,
+DRS and play. Player-seasons 2017–2026 without 2020, non-catchers, 200+ PA, measured by all
+three; correlations, season-centered. Diagonal cells (own source) are inflated; the
+off-diagonal cells are the fair comparisons.
+
+| Projection ↓ / measured → | Statcast | DRS | Play | All (2,662) |
+| --- | --- | --- | --- | --- |
+| Statcast | *0.556* | 0.326 | 0.301 | |
+| DRS | **0.394** | *0.457* | **0.391** | |
+| Play | 0.345 | **0.374** | *0.371* | |
+| Production | 0.530 | 0.432 | 0.382 | |
+
+| Projection ↓ / measured → | Statcast, OF | DRS, OF | Play, OF | Statcast, IF | DRS, IF | Play, IF |
+| --- | --- | --- | --- | --- | --- | --- |
+| Statcast | *0.644* | **0.439** | **0.404** | *0.488* | 0.247 | 0.247 |
+| DRS | **0.494** | *0.444* | 0.395 | **0.325** | *0.466* | **0.392** |
+| Play | 0.430 | 0.362 | *0.346* | 0.298 | **0.385** | *0.382* |
+
+(Outfielders: at least half their chances that season in the outfield; 1,115 OF, 1,547 IF.)
+
+- Statcast is the most self-flattering: 0.556 on itself, about 0.31 on the others. Its
+  persistent quirks are concentrated in the infield (0.488 on itself, 0.247 on DRS and play).
+- DRS is the best all-round projector on yardsticks it is not built from.
+- In the outfield the play projection loses to Statcast and DRS on every other yardstick,
+  including its own measure (Statcast predicts next season's play-measured outfield fielding
+  0.404, play itself 0.346). The team-level outfield edge (0.379 vs 0.342) did not hold up
+  player by player; with 270 team-seasons it was within noise.
+- In the infield DRS and play agree with each other (0.39) and Statcast is the outlier.
+
+Infield variants on the wins proxy (`advance_eval.py`; frontier 9.602): infield from half DRS,
+half play 9.586 (6/9); infield from DRS 9.584 (6/9); infield thirds 9.596. Gains of 0.02 are
+within run-to-run noise. Not taken to a backtest.

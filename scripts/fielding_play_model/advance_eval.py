@@ -108,6 +108,12 @@ PROJ = {
     "outs+adv (all)": P["play_rate"] + P["adv_rate"],
     "half production, half outs+adv": 0.5 * P["prod"] + 0.5 * (P["play_rate"] + P["adv_rate"]),
     "production + adv": P["prod"] + P["adv_rate"],
+    # cross_yardstick.py: in the infield Statcast is the outlier, DRS and play agree
+    "IF half DRS half play, OF production": s * P["prod"]
+    + (1 - s) * 0.5 * (P["drs_rate"] + P["play_rate"]),
+    "IF DRS, OF production": s * P["prod"] + (1 - s) * P["drs_rate"],
+    "IF thirds, OF production": s * P["prod"]
+    + (1 - s) * (P["fld_rate"] + P["drs_rate"] + P["play_rate"]) / 3,
 }
 for k, v in PROJ.items():
     P[k] = v * P["pa_team"]
