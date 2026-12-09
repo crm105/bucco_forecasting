@@ -84,6 +84,43 @@ def statcast_fielding_rates(path=DUCKDB_PATH, weights: tuple = FIELDING_WEIGHTS,
     return tot[["season", "mlbam_id", "fld_rate"]]
 
 
+DRS_REG_PA = 1500.0          # PA of league-average (0) DRS added in; see docs/R&D/fielding.md
+DRS_WEIGHT = 0.5             # share of a non-catcher's fielding projection taken from DRS
+CATCHER_SHARE = 0.5          # share of his games at catcher, last three seasons, to count as one
+
+
+def drs_fielding_rates(path=DUCKDB_PATH, weights: tuple = FIELDING_WEIGHTS,
+                       reg_pa: float = DRS_REG_PA) -> pd.DataFrame:
+    """season (target), mlbam_id, drs_rate, is_catcher: each batter's Defensive Runs Saved per
+    PA (Baseball-Reference, centered on the league's rate each season) over the three seasons
+    before (`weights`, last first), with `reg_pa` PA of zero added in; a season he batted with
+    no DRS row counts 0. is_catcher: at least CATCHER_SHARE of his games in those seasons at
+    catcher (Baseball-Reference's catcher DRS has no framing, so catchers keep Statcast's)."""
+    with duckdb.connect(str(path), read_only=True) as con:
+        hist = con.sql("select b.season, b.mlbam_id, b.pa, coalesce(d.drs_runs, 0) as drs "
+                       "from marts.player_batting_seasons b left join staging.stg_bref__fielding d "
+                       "using (season, mlbam_id) where not b.is_pitcher and b.pa > 0 "
+                       "and b.season >= 2003").df()
+        games = con.sql("select season, mlbam_id, sum(games) as games, "
+                        "sum(case when position = 'C' then games else 0 end) as c_games "
+                        "from marts.player_position_games group by 1, 2").df()
+    league = hist.groupby("season")["drs"].sum() / hist.groupby("season")["pa"].sum()
+    hist["drs"] = hist["drs"] - hist["pa"] * hist["season"].map(league)
+    parts = []
+    for k, w in enumerate(weights, 1):
+        parts.append(hist.assign(season=hist["season"] + k, runs=w * hist["drs"],
+                                 wpa=w * hist["pa"]))
+    tot = pd.concat(parts).groupby(["season", "mlbam_id"], as_index=False)[["runs", "wpa"]].sum()
+    tot["drs_rate"] = tot["runs"] / (tot["wpa"] + reg_pa)
+    g = pd.concat([games.assign(season=games["season"] + k) for k in range(1, len(weights) + 1)])
+    g = g.groupby(["season", "mlbam_id"], as_index=False)[["games", "c_games"]].sum()
+    g["is_catcher"] = g["c_games"] >= CATCHER_SHARE * g["games"].where(g["games"] > 0)
+    tot = tot.merge(g[["season", "mlbam_id", "is_catcher"]], on=["season", "mlbam_id"],
+                    how="left")
+    tot["is_catcher"] = tot["is_catcher"].fillna(False).astype(bool)
+    return tot[["season", "mlbam_id", "drs_rate", "is_catcher"]]
+
+
 @lru_cache(maxsize=1)
 def park_fit_inputs(path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """(batter profiles, team parks, league constants) for the outlook's park fit. Team parks for
