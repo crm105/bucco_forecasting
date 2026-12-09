@@ -268,5 +268,5 @@ Reading: the play measure predicts outs on balls in play better, but production'
 carries wins information beyond that. Candidates: what Statcast and DRS measure that the play
 model does not (outfield arms, double plays, holding runners: runs that never show as a hit or
 an out), or a team-level factor fielding stands in for (the team pitching compression,
-team_pitching_compression memory/staff_effect.md). The ×3 is a lead, not a fix
-(fix-models-not-post-hoc-calibration).
+docs/R&D/staff_effect.md). The ×3 is a lead, not a fix
+: fix the model, not with a multiplier.
