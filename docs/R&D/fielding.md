@@ -46,3 +46,26 @@ Record better in 7 of 10 seasons (t −1.9). Adopted for the learned models (`ST
 `statcast_fielding`): registered backtests `marcel_ml_hitter_pa` 9.45 → 9.38 (2012–2026),
 `marcel_ml_pitchers` 9.40 → 9.38 (2009–2026). `marcel_staff_optimized` keeps the borrowed Def as
 the reference.
+
+## Defensive Runs Saved as a second measure (2026-12-01, retested 2026-12-08)
+
+Sports Info Solutions' Defensive Runs Saved (Baseball-Reference's WAR table, `bucco extract
+bref`, `stg_bref__fielding`) is charted from video rather than tracked, so its errors are partly
+independent of Statcast's. The full study (player level, against teams' runs saved on balls in
+play) is on the tag `archive/drs-fielding`; it was adopted there on `ml_il_sim` (wins RMSE 9.36 →
+9.30, better in 11 of 14 seasons) but never merged.
+
+Ported onto the frontier as the candidate `ml_il_sim_depth_drs`: DRS projected like our Statcast
+fielding (3:2:1, centered on the league each season, 1,500 PA of average added in;
+`player_inputs.drs_fielding_rates`), and half of each non-catcher's fielding projection taken
+from it (`player_value.apply_drs_blend`). Catchers keep Statcast's, which has framing.
+
+Wins, 2012–2026 without 2020 (420 team-seasons):
+
+| | RMSE | MAE | 80% cover |
+| --- | --- | --- | --- |
+| `ml_il_sim_depth` (production) | 9.369 | 7.48 | 0.79 |
+| **`ml_il_sim_depth_drs`** | **9.308** | **7.43** | 0.80 |
+
+Better in 12 of 14 seasons (worse in 2015 by 0.15 and 2024 by 0.04); t −2.7 on the seasons'
+RMSE differences. The earlier result replicates on the current frontier.
