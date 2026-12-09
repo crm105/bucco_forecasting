@@ -141,6 +141,8 @@ def play_fielding_rates(path=DUCKDB_PATH, weights: tuple = FIELDING_WEIGHTS,
                                          "pout_park", "opp"])
     credit = (plays["made"] * (1.0 - plays["pout_park"])).where(plays["out"] == 1,
                                                                  -plays["q_park"])
+    if "adj" in plays:      # thrower/receiver split of infield throws (receiving_split.py)
+        credit = credit + plays["adj"].fillna(0.0)
     p = plays.assign(runs=0.8 * credit,
                      of_opp=plays["opp"].where(plays["pos"].isin(OUTFIELD), 0.0))
     per = p.groupby(["season", "mlbam_id"], as_index=False)[["runs", "opp", "of_opp"]].sum()

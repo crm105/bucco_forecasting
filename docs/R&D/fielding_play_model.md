@@ -437,3 +437,36 @@ field.
 
 Receiving is a real but small skill that no measure here carries; at about half a projected run
 per team it cannot move the forecast. Not added.
+
+## Receiving: split each throw between thrower and first baseman (2026-12-09): adopted in the measure
+
+Judged on the measure alone, not the forecast. `receiving_split.py`: on each ground-ball throw
+from second, third or short (278,738), e = expected − actual throwing or missed-catch error
+(expected by season, position and exit velocity). The play measure already gives e to the
+fielders who handled the ball; a share alpha moves from the thrower to the first baseman on the
+field, so team totals are unchanged. alpha from the true (split-half) variance of e per throw
+in each role: receivers 1.0e-5 (split-half r 0.15), throwers 2.0e-5 (0.19), alpha 0.34.
+Written as `fielding_plays_v4r.parquet` (v4 plus adjustment rows; `adj` in outs, read by
+`reliability.py`, `cross_yardstick.py` and `player_inputs.play_fielding_rates`).
+
+`reliability.py`, full-season reliability and same-season validity (Statcast / DRS):
+
+| | v4 | v4 + receiving split |
+| --- | --- | --- |
+| 1B reliability | 0.218 | **0.251** |
+| 1B vs Statcast / DRS | 0.530 / 0.687 | **0.567** / 0.677 |
+| 2B reliability | 0.416 | 0.420 |
+| 3B reliability | 0.399 | 0.395 |
+| SS reliability | 0.483 | 0.483 |
+| SS vs Statcast / DRS | 0.443 / 0.713 | 0.422 / 0.701 |
+| 3B vs Statcast / DRS | 0.631 / 0.742 | 0.618 / 0.735 |
+
+Cross-yardstick, first basemen (projection → measured next season): the play projection on its
+own measure 0.184 → 0.226, on Statcast 0.239 → 0.262, on DRS 0.257 → 0.249; DRS's projection of
+the play measure 0.206 → 0.240. The rest of the infield is unchanged.
+
+First basemen gain a sixth more signal, and their measure becomes more predictable by every
+projection. Throwers' reliability does not move (their share of e is small next to their range
+credit), and their agreement with Statcast and DRS falls slightly, as expected: both charge the
+thrower with the whole throwing error, as official scoring does. Adopted in the homebrew
+measure: v4r is the version to use.

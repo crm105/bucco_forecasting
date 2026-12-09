@@ -16,6 +16,7 @@ import sys
 
 import duckdb
 import pandas as pd
+import pyarrow.parquet as pq
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
 
@@ -33,14 +34,16 @@ m["drs"] = m["drs"] - m["pa"] * m["season"].map(lg)
 
 
 def credit(p):
+    """In runs; plus `adj` (outs) where the file has it (receiving_split.py)."""
     c = (p["made"] * (1 - p["pout_park"])).where(p["out"] == 1, -p["q_park"])
-    return 0.8 * c
+    return 0.8 * (c + p["adj"]) if "adj" in p else 0.8 * c
 
 
 rows = []
 for f in FILES:
-    p = pd.read_parquet(DERIVED / f, columns=["season", "game_pk", "mlbam_id", "pos", "made",
-                                              "out", "q_park", "pout_park", "opp"])
+    cols = ["season", "game_pk", "mlbam_id", "pos", "made", "out", "q_park", "pout_park", "opp"]
+    have = set(pq.read_schema(DERIVED / f).names)
+    p = pd.read_parquet(DERIVED / f, columns=cols + (["adj"] if "adj" in have else []))
     p["runs"] = credit(p)
     p["grp"] = p["pos"].map(lambda j: "OF" if j >= 7 else "IF")
     p["half"] = p["game_pk"] % 2
@@ -62,6 +65,21 @@ for f in FILES:
         g = g[g["opp"] >= 0.8 * g.merge(tot, on=["season", "mlbam_id"])["opp_y"].to_numpy()]
         row[f"{grp} vs Statcast"] = f"{g['runs'].corr(g['statcast']):.3f}"
         row[f"{grp} vs DRS"] = f"{g['runs'].corr(g['drs']):.3f}"
+    # per infield position: split-half on the position's own credit, 40+ chances each half
+    hp = p.groupby(["season", "mlbam_id", "pos", "half"])[["runs", "opp"]].sum().unstack("half")
+    hp.columns = ["r0", "r1", "o0", "o1"]
+    hp = hp[(hp["o0"] >= 40) & (hp["o1"] >= 40)].reset_index()
+    sp = p.groupby(["season", "mlbam_id", "pos"])[["runs", "opp"]].sum().reset_index()
+    sp = sp[sp["opp"] >= 200]
+    for j, name in ((3, "1B"), (4, "2B"), (5, "3B"), (6, "SS")):
+        x = hp[hp["pos"] == j]
+        r = x["r0"].corr(x["r1"])
+        row[f"{name} split-half"] = f"{r:.3f} ({2 * r / (1 + r):.3f})"
+        g = sp[sp["pos"] == j].merge(tot[["season", "mlbam_id", "opp"]],
+                                     on=["season", "mlbam_id"], suffixes=("", "_all"))
+        g = g[g["opp"] >= 0.8 * g["opp_all"]].merge(m, on=["season", "mlbam_id"])
+        row[f"{name} vs Statcast / DRS"] = \
+            f"{g['runs'].corr(g['statcast']):.3f} / {g['runs'].corr(g['drs']):.3f}"
     row["all vs Statcast"] = f"{tot['runs'].corr(tot['statcast']):.3f}"
     row["all vs DRS"] = f"{tot['runs'].corr(tot['drs']):.3f}"
     rows.append(row)

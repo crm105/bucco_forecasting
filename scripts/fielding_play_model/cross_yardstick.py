@@ -20,6 +20,7 @@ import sys
 import duckdb
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from bucco.config import CACHE_DIR, DUCKDB_PATH
 from bucco.models.player_inputs import (
@@ -40,10 +41,13 @@ lg = m.groupby("season")["drs"].sum() / m.groupby("season")["pa"].sum()
 m["m_drs"] = m["drs"] - m["pa"] * m["season"].map(lg)
 
 FILE = sys.argv[1] if len(sys.argv) > 1 else "fielding_plays_v2.parquet"
+COLS = ["season", "mlbam_id", "pos", "made", "out", "q_park", "pout_park", "opp"]
 plays = pd.read_parquet(CACHE_DIR / "derived" / FILE,
-                        columns=["season", "mlbam_id", "pos", "made", "out", "q_park",
-                                 "pout_park", "opp"])
+                        columns=COLS + (["adj"] if "adj" in pq.read_schema(
+                            CACHE_DIR / "derived" / FILE).names else []))
 credit = (plays["made"] * (1 - plays["pout_park"])).where(plays["out"] == 1, -plays["q_park"])
+if "adj" in plays:
+    credit = credit + plays["adj"].fillna(0.0)
 pl = plays.assign(m_play=0.8 * credit, of=plays["opp"].where(plays["pos"] >= 7, 0.0),
                   first=plays["opp"].where(plays["pos"] == 3, 0.0)) \
     .groupby(["season", "mlbam_id"], as_index=False)[["m_play", "opp", "of", "first"]].sum()
