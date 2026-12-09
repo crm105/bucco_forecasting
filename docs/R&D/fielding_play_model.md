@@ -405,3 +405,35 @@ Per position loses: a rate split by position cannot borrow a player's skill at s
 games at second. Pooled per chance ties per PA. Plate appearances already track chances closely
 enough, and per-PA keeps the information that players who get more chances per PA (the
 middle of the field) are placed there because they field well. Closed.
+
+## First base and receiving (2026-12-09)
+
+`cross_yardstick.py fielding_plays_v4.parquet`, first basemen (80%+ of chances at first; 359
+player-seasons): every measure is weakest here. Measured spread is the smallest (sd 4.8 Statcast,
+4.5 DRS, 3.6 play runs) and the measures agree least (same season Statcast~DRS 0.41, play~DRS
+0.66, play~Statcast 0.45). Projections against next season:
+
+| Projection ↓ / measured → | Statcast | DRS | Play |
+| --- | --- | --- | --- |
+| Statcast | *0.450* | 0.110 | 0.145 |
+| DRS | **0.298** | *0.309* | **0.206** |
+| Play | 0.239 | **0.257** | *0.184* |
+
+Statcast is most self-flattering at first (0.45 on itself, 0.11–0.15 on the others); DRS is the
+best projector on others' yardsticks; the play measure is noisy at first (split-half 0.10).
+
+The play model never credits receiving: a scooped throw is an out for the thrower, a throwing
+error a hit charged among the fielders it expected to make the play. `receiving.py` measures it:
+ground balls fielded by the pitcher, second, third or short that became an out or a throwing or
+missed-catch error (311,705 throws; 1.34% errors, 12.7 per team a season), expected rate by
+season, position and exit velocity, 0.70 runs per error, credited to the first baseman on the
+field.
+
+- Size: sd 2.4 runs per first baseman-season (300+ throws), range −8 to +7.
+- Skill: split-half 0.13 (full season 0.23), year-to-year 0.16. True-skill sd about
+  √0.23 × 2.4 ≈ 1.1 runs a season; a projection shrinks that to about half a run.
+- Not in DRS (same season 0.09; 0.04 given the play measure), little in Statcast (0.18). Adding
+  it to the play measure moves first basemen away from DRS (0.66 → 0.59).
+
+Receiving is a real but small skill that no measure here carries; at about half a projected run
+per team it cannot move the forecast. Not added.

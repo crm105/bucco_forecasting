@@ -12,7 +12,8 @@ Player-seasons 2017-2026 without 2020, non-catchers, 200+ PA, measured by all th
             half DRS) and blends with play
 Correlation, season-centered. A projection scored against its own source is inflated by the
 source's persistent quirks; the informative cells use a yardstick built by a different method.
-Split by the player's outfield share of chances that season (outfielders: at least half).
+Split by the player's outfield share of chances that season (outfielders: at least half), and
+first basemen (at least 80% of chances at first).
 """
 import sys
 
@@ -43,10 +44,13 @@ plays = pd.read_parquet(CACHE_DIR / "derived" / FILE,
                         columns=["season", "mlbam_id", "pos", "made", "out", "q_park",
                                  "pout_park", "opp"])
 credit = (plays["made"] * (1 - plays["pout_park"])).where(plays["out"] == 1, -plays["q_park"])
-pl = plays.assign(m_play=0.8 * credit, of=plays["opp"].where(plays["pos"] >= 7, 0.0)) \
-    .groupby(["season", "mlbam_id"], as_index=False)[["m_play", "opp", "of"]].sum()
+pl = plays.assign(m_play=0.8 * credit, of=plays["opp"].where(plays["pos"] >= 7, 0.0),
+                  first=plays["opp"].where(plays["pos"] == 3, 0.0)) \
+    .groupby(["season", "mlbam_id"], as_index=False)[["m_play", "opp", "of", "first"]].sum()
 pl["of_share_now"] = pl["of"] / pl["opp"]
-m = m.merge(pl[["season", "mlbam_id", "m_play", "of_share_now"]], on=["season", "mlbam_id"])
+pl["first_share_now"] = pl["first"] / pl["opp"]
+m = m.merge(pl[["season", "mlbam_id", "m_play", "of_share_now", "first_share_now"]],
+            on=["season", "mlbam_id"])
 
 D = drs_fielding_rates()
 m = m.merge(statcast_fielding_rates(), how="left").merge(D, how="left") \
@@ -81,8 +85,13 @@ def table(x):
 
 
 for label, x in (("all", m), ("outfielders", m[m["of_share_now"] >= 0.5]),
-                 ("infielders", m[m["of_share_now"] < 0.5])):
+                 ("infielders", m[m["of_share_now"] < 0.5]),
+                 ("first basemen", m[m["first_share_now"] >= 0.8])):
     t, _ = table(x)
+    print(f"  sd runs measured: Statcast {x['m_statcast'].std():.1f}, DRS {x['m_drs'].std():.1f}, "
+          f"play {x['m_play'].std():.1f}; same season: Statcast~DRS "
+          f"{x['m_statcast'].corr(x['m_drs']):.3f}, play~DRS {x['m_play'].corr(x['m_drs']):.3f}, "
+          f"play~Statcast {x['m_play'].corr(x['m_statcast']):.3f}")
     print(f"\n{label}: {len(x):,} player-seasons; rows = projection, columns = measured "
           "yardstick (mean3: mean of the three)")
     print(t.round(3).to_string())
