@@ -38,11 +38,17 @@ def load_v1():
     return p[["season", "mlbam_id", "pos", "home", "credit", "opp"]]
 
 
-def load_v2(col, file="fielding_plays_v2.parquet"):
+def load_v2(col, file="fielding_plays_v2.parquet", teammate_outs=False):
+    """Credit made - q. With teammate_outs, a teammate's out costs a fielder nothing: on an out
+    the fielder who started it gets 1 - P(out) and the rest 0; on a hit each gets -q (still zero
+    on average for every fielder)."""
     def f():
         p = pd.read_parquet(DERIVED / file)
-        return p.assign(credit=p["made"] - p[col])[["season", "mlbam_id", "pos", "home", "credit",
-                                                    "opp"]]
+        credit = p["made"] - p[col]
+        if teammate_outs:
+            pout = p[col.replace("q_", "pout_")]
+            credit = np.where(p["out"] == 1, p["made"] * (1 - pout), -p[col])
+        return p.assign(credit=credit)[["season", "mlbam_id", "pos", "home", "credit", "opp"]]
     return f
 
 
@@ -50,10 +56,7 @@ MEASURES = {"v1": load_v1}
 if (DERIVED / "fielding_plays_v2.parquet").exists():
     MEASURES["v2 speed+base-out"] = load_v2("q_nopark")
     MEASURES["v2 + park (skill)"] = load_v2("q_park")
-for f in sorted(DERIVED.glob("fielding_plays_v2_it*.parquet")):
-    it = f.stem.split("_it")[1]
-    MEASURES[f"v2 speed+base-out, {it} it"] = load_v2("q_nopark", f.name)
-    MEASURES[f"v2 + park, {it} it"] = load_v2("q_park", f.name)
+    MEASURES["v2 + park, teammate outs free"] = load_v2("q_park", teammate_outs=True)
 
 with duckdb.connect(str(DUCKDB_PATH), read_only=True) as con:
     pa = con.sql("select season, mlbam_id, pa, last_team_id as team_id, num_teams "

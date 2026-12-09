@@ -13,8 +13,10 @@ For a fielder at position j on a ball: made = 1[j started the out];
 
 max_iter caps the boosting rounds (default 500; early stopping on a 10% validation split).
 Writes data/cache/derived/fielding_plays_v2.parquet (fielding_plays_v2_it<max_iter>.parquet for
-any other cap), one row per fielder and ball he had a plausible share of (q_park[j] / P(out) > 0.02): game_date, season, game_pk, home (his team is at
-home), team_id (fielding team), venue_id, mlbam_id, pos, made, q_park, q_nopark, opp.
+any other cap), one row per fielder and ball he had a plausible share of (q_park[j] / P(out) > 0.02) or started the out: ball (row id), game_date,
+season, game_pk, home (his team is at home), team_id (fielding team), venue_id, mlbam_id, pos,
+made, out (any fielder started an out), q_park, q_nopark, pout_park, pout_nopark (P(out) under
+each model), opp.
 """
 import sys
 
@@ -102,13 +104,14 @@ pout = 1.0 - q["q_park"][:, 0]
 rows = []
 for j in range(3, 10):
     rows.append(pd.DataFrame({
-        "game_date": d["game_date"], "season": d["season"], "game_pk": d["game_pk"],
-        "home": home, "team_id": team_id, "venue_id": d["venue_id"],
+        "ball": d.index, "game_date": d["game_date"], "season": d["season"],
+        "game_pk": d["game_pk"], "home": home, "team_id": team_id, "venue_id": d["venue_id"],
         "mlbam_id": d[f"fielder_{j}"], "pos": j, "made": (d["cls"] == j).astype(float),
-        "q_park": q["q_park"][:, j], "q_nopark": q["q_nopark"][:, j],
+        "out": d["out"], "q_park": q["q_park"][:, j], "q_nopark": q["q_nopark"][:, j],
+        "pout_park": pout, "pout_nopark": 1.0 - q["q_nopark"][:, 0],
         "opp": q["q_park"][:, j] / np.clip(pout, 1e-6, 1)}))
 plays = pd.concat(rows, ignore_index=True)
-plays = plays[plays["opp"] > 0.02].dropna(subset=["mlbam_id"])
+plays = plays[(plays["opp"] > 0.02) | (plays["made"] == 1)].dropna(subset=["mlbam_id"])
 plays["mlbam_id"] = plays["mlbam_id"].astype("int64")
 OUT.parent.mkdir(parents=True, exist_ok=True)
 plays.to_parquet(OUT)

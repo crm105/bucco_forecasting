@@ -127,3 +127,43 @@ while the player–park fit is not modelled.
 
 Next: use the play model for outfielders only, then add the player–park fit term so it can win
 at home too.
+
+## Teammates' outs cost nothing (2026-12-09)
+
+Under `made − q`, a fielder is debited his expected share even when a teammate makes the out:
+a third baseman called off a popup the shortstop catches loses that popup's share. New credit
+(`load_v2(..., teammate_outs=True)` in `scoreboard.py`): on a hit each fielder gets `−q[j]`, as
+before; on an out the fielder who started it gets `1 − P(out)` and his teammates get 0. Every
+fielder still averages zero (`q[j]·(1 − P(out)) − (1 − P(out))·q[j]`). Taking over a ball a
+teammate would have caught earns little, which is right in runs, and a fielder no longer pays
+for his neighbours' range.
+
+`plays_v2.py` now writes a ball id, the out flag and P(out) under each model, and keeps rows
+for outs started by a fielder below the 2% opportunity cut (they were dropped). That fix alone
+lifts the v2 rows below a little (infield road 0.219 → 0.233), so compare within this table.
+
+`teammate_outs.py`: 8.0% of outs are started by someone other than the fielder the model
+favoured, mostly short ↔ third, second ↔ first, short ↔ second and center ↔ the corners.
+Players were debited a mean 11.6 runs a season (sd 12.4) for teammates' outs; shortstops 11.8
+and second basemen 9.9, corner outfielders about 2.
+
+Correlation of preseason projection with team runs saved, 2017–2026 without 2020, non-catchers
+(n/9 = seasons better than production):
+
+| | Production | v2 + park, made − q | v2 + park, teammates' outs free |
+| --- | --- | --- | --- |
+| vs Savant range | | 0.516 | **0.583** |
+| Year-to-year | | **0.400** | 0.340 |
+| sd runs | | 9.8 | 6.1 |
+| All, road | 0.288 | 0.295 (4/9) | **0.309** (4/9) |
+| All, home vs visitors | 0.180 | 0.179 (3/9) | **0.202** (6/9) |
+| Infield, road | **0.298** | 0.233 | 0.239 |
+| Infield, home vs visitors | **0.240** | 0.188 | 0.211 |
+| Outfield, road | 0.213 | 0.254 | **0.271** (5/9) |
+| Outfield, home vs visitors | **0.115** | 0.093 | 0.106 (5/9) |
+
+The new credit is better on every team outcome and on agreement with Savant range, and alone
+it now beats production on both all-ball outcomes. It still trails production in the infield.
+Blending in thirds adds little over it alone (road 0.310, home vs visitors 0.197). Year-to-year
+reliability and spread fall because the teammate debits were partly a stable team/position
+artifact (a shortstop's neighbours repeat), not the player's skill.
