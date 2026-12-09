@@ -38,6 +38,45 @@ The planned models, roughly in order:
 | 8 | Ensemble | Combine the best models |
 | 9 | What-if scenarios | Estimate how a trade, injury or player slump changes the forecast |
 
+### The pipeline
+
+The production model, `ml_il_sim_depth`, runs from raw data to the report like this:
+
+```mermaid
+flowchart TD
+    src["MLB Stats API, Baseball Savant,<br/>FanGraphs projection downloads"]
+    ext["bucco extract<br/>raw Parquet in data/cache"]
+    stg["dbt staging<br/>one cleaned table per source"]
+    int["dbt intermediate<br/>player and team seasons, IL stints, parks"]
+    marts["dbt marts<br/>ML feature tables, park factors,<br/>org depth, team seasons, schedule"]
+
+    rate["Rate models<br/>hitter offense, pitcher FIP-based runs"]
+    pt["Playing-time models<br/>PA and innings"]
+    il["Injured-list model<br/>chance of IL days in each range"]
+    fld["Defense<br/>positional adjustment, outside Def,<br/>Statcast fielding"]
+
+    sim["Injured-list simulation<br/>lineup and staff optimizers<br/>re-run in each draw"]
+    depth["Depth credit<br/>replacement innings valued<br/>by org depth"]
+    wins["Team WAR to wins<br/>line fitted on earlier seasons,<br/>strength of schedule"]
+
+    bt["bucco backtest / evaluate<br/>every team, 2012 to 2026"]
+    fc["bucco forecast<br/>upcoming season, saved by as-of date"]
+    rep["bucco report / bucco outlook<br/>HTML pages in reports/"]
+
+    src --> ext --> stg --> int --> marts
+    marts --> rate & pt & il & fld
+    rate & pt & il & fld --> sim
+    sim --> depth --> wins
+    wins --> bt & fc
+    bt --> rep
+    fc --> rep
+```
+
+- **Extract and build:** `bucco extract` downloads each source unchanged; `bucco build` runs dbt, which cleans each source (staging), joins players, teams and seasons (intermediate) and writes the tables the models read (marts).
+- **Player models:** `bucco fit-ml` fits learned models walk-forward, so each season is predicted only from earlier ones: a rate and a playing-time model for hitters and for pitchers, and an injured-list model for both. Defense comes from each player's positions, outside projections and Statcast fielding.
+- **Team forecast:** for each simulated injured-list draw, the lineup and staff optimizers share out plate appearances and innings to get team WAR. Innings no rostered pitcher covers are credited by the organization's depth, then team WAR becomes wins, adjusted for each team's schedule.
+- **Outputs:** the same model is scored on past seasons (`bucco backtest`), forecasts the upcoming one (`bucco forecast`), and feeds the HTML report and the team outlook. Steamer through the same lineup optimizer, and the naive baselines, are scored alongside as benchmarks.
+
 ### What counts as a good forecast
 
 Even a perfect model would miss by about 6 wins in a typical season, just from the luck of 162 games. Roughly:
