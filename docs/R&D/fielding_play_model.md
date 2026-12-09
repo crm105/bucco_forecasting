@@ -269,3 +269,37 @@ carries wins information beyond that. Candidates: what Statcast and DRS measure 
 model does not (outfield arms, double plays, holding runners: runs that never show as a hit or
 an out), or a team-level factor fielding stands in for (the team pitching compression,
 docs/R&D/staff_effect.md). The ×3 is a lead, not a fix: fix the model, not with a multiplier.
+
+## Runs beyond the out (2026-12-09): not a skill, does not explain the wins gap
+
+Explanation 1 above: Statcast and DRS see runs our outs-only measure cannot (arms, double plays,
+holding runners). `advance.py`: a cross-fitted regressor predicts each ball's Statcast
+`delta_run_exp` from the ball, batter speed, runners and outs, the park and what happened (out
+by position, single, double, triple, error); R² 0.963, residual sd 0.071 runs. The residual
+(extra bases, runners thrown out, double plays, sacrifice flies) is credited to the fielder who
+handled the ball. `advance_eval.py` scores it; team actual fielding is now also measured in each
+ball's actual run change, which includes all of that.
+
+At the player level the residual is small and not a skill: player-season sd 1.7 runs,
+year-to-year correlation −0.01 (300+ PA both seasons).
+
+Team projections, 2017–2026 without 2020. Wins proxy = frontier error + 0.098 × (projection −
+production), the forecast's measured pass-through; on the outs (OF) candidate it gives 9.651
+against the real backtest's 9.631, so it is a little pessimistic.
+
+| Team projection | sd runs | r, actual (outs) | r, actual (all runs) | Wins RMSE proxy (n/9) | Wins error on production / this |
+| --- | --- | --- | --- | --- | --- |
+| Production | 10.5 | 0.311 | 0.342 | 9.602 | |
+| Outs (OF) | 10.1 | **0.343** | **0.379** | 9.651 (4/9) | −0.31 (0.15) / 0.12 (0.15) |
+| Outs + beyond (OF) | 10.3 | 0.326 | 0.369 | 9.643 (3/9) | −0.24 (0.13) / 0.05 (0.14) |
+| Outs + beyond (all) | 11.6 | 0.304 | 0.347 | 9.634 (4/9) | −0.15 (0.08) / −0.06 (0.07) |
+| Half production, half outs + beyond | 10.4 | 0.328 | 0.368 | 9.610 (4/9) | −0.09 (0.15) / −0.12 (0.15) |
+| Production + beyond | 11.0 | 0.274 | 0.324 | 9.590 (7/9) | −0.05 (0.17) / −0.15 (0.16) |
+
+Explanation 1 is refuted. Even against actual fielding measured in full runs (arms and double
+plays included), the outs-only play projection beats production (0.379 vs 0.342), and adding
+runs beyond the out makes every projection worse on fielding. Production's extra wins
+information is not about runs on balls in play that our outcome missed. What remains: a
+team-level factor fielding stands in for (explanation 2), or something production's numbers
+carry outside fielding altogether. The next test is whether production's projected fielding
+predicts the error in runs scored or runs allowed.
