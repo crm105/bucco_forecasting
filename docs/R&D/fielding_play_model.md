@@ -167,3 +167,33 @@ it now beats production on both all-ball outcomes. It still trails production in
 Blending in thirds adds little over it alone (road 0.310, home vs visitors 0.197). Year-to-year
 reliability and spread fall because the teammate debits were partly a stable team/position
 artifact (a shortstop's neighbours repeat), not the player's skill.
+
+## Run values instead of outs (2026-12-09): no gain
+
+`plays_v3.py` splits "no out" into single, double, triple and error (13 classes, same inputs
+and folds), each outcome worth its season mean Statcast `delta_run_exp` (out −0.25, single
++0.44, double +0.72, triple +1.00, error +0.45). Team runs saved on a ball = expected run value
+− run value of what happened: all to the fielder who started an out, teammates 0; on a hit
+shared by each fielder's share of the expected out. Every fielder still averages zero.
+
+`scoreboard.py` now also scores team outcomes in run values (" runs"), so a measure that values
+hit types right can show it; the older measures were dropped from its default list (their
+figures are above).
+
+Correlation of preseason projection with team runs saved, 2017–2026 without 2020, non-catchers;
+outcome in run values (n/9 = seasons better than production):
+
+| | Production | Outs credit (v2, teammates' outs free) | Run-value credit (v3) |
+| --- | --- | --- | --- |
+| All, road | 0.315 | **0.340** (4/9) | 0.325 (5/9) |
+| All, home vs visitors | 0.204 | **0.216** (4/9) | 0.190 (5/9) |
+| Infield, road | **0.294** | 0.244 | 0.230 |
+| Infield, home vs visitors | **0.251** | 0.214 | 0.200 |
+| Outfield, road | 0.262 | 0.312 (5/9) | **0.315** (7/9) |
+| Outfield, home vs visitors | **0.167** | 0.150 | 0.152 |
+
+Run values tie in the outfield and lose in the infield, on both the run-value and the outs
+outcome (all balls, road 0.309 → 0.286 on outs). Whether a ball that falls is a single, double
+or triple adds variance the fielder mostly doesn't control (runner, carom, park); the outs credit
+keeps only the part he does. Keep the outs credit. The run-value outcome stays in the scoreboard:
+every measure tracks it more closely than the outs outcome.

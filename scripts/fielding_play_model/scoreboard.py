@@ -12,7 +12,9 @@ Scores each measure in MEASURES on:
      that season, per ball (park main effect removed: skill plus fit to the park)
    Each also blended in thirds with Statcast and DRS (the measure rescaled to Statcast's spread),
    against production (Statcast and DRS, half each).
-4. the same team outcomes split infield / outfield: ground balls and popups against air balls
+4. each outcome also in run values (" runs": season mean Statcast delta_run_exp of what happened,
+   so a triple costs more than a single) as well as outs (every hit 0.8 runs).
+5. the same team outcomes split infield / outfield: ground balls and popups against air balls
    (fly balls and line drives). Each player's projection is split by his share of opportunities
    at infield and outfield positions that season, the same split for every measure.
 """
@@ -52,11 +54,24 @@ def load_v2(col, file="fielding_plays_v2.parquet", teammate_outs=False):
     return f
 
 
-MEASURES = {"v1": load_v1}
+def load_v3(model="park"):
+    """Run-value credit (plays_v3.py): team runs saved on the ball, ev - rv, all to the fielder
+    who started an out (teammates 0); on a hit shared by q[j] / P(out). Returned in outs
+    (divided by RUNS_PER_OUT) so the scoreboard's runs conversion gives runs back."""
+    def f():
+        p = pd.read_parquet(DERIVED / "fielding_plays_v3.parquet")
+        saved = p[f"ev_{model}"] - p["rv"]
+        share = p[f"q_{model}"] / p[f"pout_{model}"].clip(lower=1e-6)
+        credit = np.where(p["out"] == 1, p["made"] * saved, share * saved) / RUNS_PER_OUT
+        return p.assign(credit=credit)[["season", "mlbam_id", "pos", "home", "credit", "opp"]]
+    return f
+
+
+MEASURES = {}
 if (DERIVED / "fielding_plays_v2.parquet").exists():
-    MEASURES["v2 speed+base-out"] = load_v2("q_nopark")
-    MEASURES["v2 + park (skill)"] = load_v2("q_park")
     MEASURES["v2 + park, teammate outs free"] = load_v2("q_park", teammate_outs=True)
+if (DERIVED / "fielding_plays_v3.parquet").exists():
+    MEASURES["v3 run values, park, teammate outs free"] = load_v3("park")
 
 with duckdb.connect(str(DUCKDB_PATH), read_only=True) as con:
     pa = con.sql("select season, mlbam_id, pa, last_team_id as team_id, num_teams "
@@ -78,34 +93,42 @@ rows = []
 for s in SEASONS:
     d = pd.read_parquet(PITCHES_DIR / f"season={s}.parquet",
                         columns=["type", "events", "des", "home_team", "away_team", "inning_topbot",
-                                 "bb_type"])
+                                 "bb_type", "delta_run_exp"])
     d = d[(d["type"] == "X") & d["events"].isin(OUTS | NOT)
           & ~d["des"].str.contains("bunt", case=False, na=False)]
     home_fields = (d["inning_topbot"] == "Top").to_numpy()
+    kind = np.where(d["events"].isin(OUTS), "out", d["events"])
+    rv = d.groupby(kind)["delta_run_exp"].transform("mean")    # season mean run value by outcome
     rows.append(pd.DataFrame({"season": s, "park": d["home_team"].map(abbr).to_numpy(),
                               "team_id": np.where(home_fields, d["home_team"], d["away_team"]),
                               "home": home_fields, "hit": d["events"].isin(NOT).to_numpy(),
-                              "bb_type": d["bb_type"].to_numpy()}))
+                              "bb_type": d["bb_type"].to_numpy(), "rv": rv.to_numpy()}))
 bip = pd.concat(rows)
 bip["team_id"] = bip["team_id"].map(abbr)
 bip["grp"] = bip["bb_type"].map({"ground_ball": "IF", "popup": "IF",
                                  "fly_ball": "OF", "line_drive": "OF"})
 
 
-def outcomes(b, sfx=""):
-    lg = b.groupby("season")["hit"].mean()
-    road = b[~b["home"]].groupby(["season", "team_id"])["hit"].agg(["sum", "count"])
-    road["road" + sfx] = RUNS_PER_OUT * (road["count"] * road.index.get_level_values(0).map(lg)
-                                         - road["sum"])
-    h = b.groupby(["season", "park", "home"])["hit"].agg(["mean", "count"]).unstack("home")
-    hv = pd.DataFrame({"home_vs_visitors" + sfx: RUNS_PER_OUT * h[("count", True)]
+bip["cost_outs"] = RUNS_PER_OUT * bip["hit"]        # every hit costs the same
+bip["cost_runs"] = bip["rv"]                         # run value of what happened
+
+
+def outcomes(b, sfx="", cost="cost_outs"):
+    lg = b.groupby("season")[cost].mean()
+    road = b[~b["home"]].groupby(["season", "team_id"])[cost].agg(["sum", "count"])
+    road["road" + sfx] = road["count"] * road.index.get_level_values(0).map(lg) - road["sum"]
+    h = b.groupby(["season", "park", "home"])[cost].agg(["mean", "count"]).unstack("home")
+    hv = pd.DataFrame({"home_vs_visitors" + sfx: h[("count", True)]
                        * (h[("mean", False)] - h[("mean", True)])})
     hv.index = hv.index.set_names(["season", "team_id"])
     return road[["road" + sfx]].join(hv)
 
 
-outcome = outcomes(bip).join(outcomes(bip[bip["grp"] == "IF"], " IF")) \
-    .join(outcomes(bip[bip["grp"] == "OF"], " OF")).reset_index()
+parts = []
+for cost, tag in (("cost_outs", ""), ("cost_runs", " runs")):
+    parts += [outcomes(bip, tag, cost), outcomes(bip[bip["grp"] == "IF"], f"{tag} IF", cost),
+              outcomes(bip[bip["grp"] == "OF"], f"{tag} OF", cost)]
+outcome = pd.concat(parts, axis=1).reset_index()
 YS = [c for c in outcome.columns if c not in ("season", "team_id")]
 
 S = statcast_fielding_rates()
@@ -181,7 +204,7 @@ for name, loader in MEASURES.items():
         T = team_table(plays, grp)
         prod = 0.5 * T["fld_rate"] + 0.5 * T["drs_rate"]
         thirds = (T["fld_rate"] + T["drs_rate"] + T["Hs"]) / 3
-        for y in ("road", "home_vs_visitors"):
+        for y in ("road", "home_vs_visitors", "road runs", "home_vs_visitors runs"):
             y = y if grp is None else f"{y} {grp}"
             rp, base, _ = corrs(T, prod, y)
             rh, _, bh = corrs(T, T["H"], y, base)
