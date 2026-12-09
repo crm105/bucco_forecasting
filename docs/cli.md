@@ -183,7 +183,7 @@ and saves the predictions, 2012 to the upcoming season, which the frontier reads
 
 | Target | Models | Saved to |
 | --- | --- | --- |
-| `pitchers` | FIP-based rate (with pitch-parts grades, staff context and late-season stuff) and innings | `data/cache/derived/ml_pitchers_own.parquet` |
+| `pitchers` | FIP-based rate (with pitch-parts grades and late-season stuff) and innings | `data/cache/derived/ml_pitchers_own.parquet` |
 | `hitters` | offense runs per 600 PA (with half-life skills) and plate appearances | `data/cache/derived/ml_hitters_own.parquet` |
 | `injuries` | injured-list days, in bins, for hitters and pitchers | `data/cache/derived/ml_injuries_own.parquet` |
 

@@ -1,7 +1,50 @@
 # Staff effect: pitchers do better on better-projected staffs
 
-Status: open research question, worth a deeper study outside the forecast. The forecast work
-(staff inputs to the pitcher rate model) is on branch `pitching-compression-sources`.
+Status: open research question, worth a deeper study outside the forecast, and an R&D
+objective for the forecast (below): capture the staff effect again without a frozen first stage.
+The staff inputs that carried it (2026-12-04 to 2026-12-08) were removed from production.
+
+## R&D objective: the staff effect without a frozen first stage (2026-12-08)
+
+**Why the inputs went.** The production pitcher model took `org_err9` (the organization's error
+last season), `staff_ip9` (teammates' projected rate, weighted by projected innings) and
+`team_move`. Both projection-based inputs read a first stage frozen once on 2026-12-03/04
+(`staff_first_stage*.parquet`, gitignored), because the model that consumes them also makes the
+projections. That snapshot came from an older pitcher model, missed 42 of 666 pitchers on 2027
+Opening Day rosters, and could not be rebuilt: deleting it silently regenerated it from the
+current predictions, changing production inputs.
+
+**What removing them cost (2026-12-08).** Same fit without the two groups, everything else equal:
+
+| | with staff inputs | without |
+| --- | --- | --- |
+| Pitcher rate RMSE, 2012-26 (everyone who played) | 0.9790 | 0.9790 |
+| Pitcher innings RMSE, 2012-26 / 2022-26 | 37.68 / 35.73 | 37.72 / 35.94 |
+| Wins RMSE, 2012-26 (no 2020), 50 injury draws | 9.338 | 9.366 |
+
+Without them, wins were worse in 9 of 14 seasons, including all of 2023-26. Small but
+consistent: the effect is real, so the objective is to recover about 0.03 wins with inputs that
+rebuild from code.
+
+**Candidate approaches, not run:**
+1. *Stacked calibration on the no-staff model.* Build org error and teammate quality from the
+   base model's own out-of-sample predictions (no circularity: the base never sees them) and fit
+   a small walk-forward linear correction to each pitcher's rate residual, with terms interacted
+   by team_move (acquired +0.77 vs returning +0.37 in the decomposition). Allowed under the
+   post-hoc exception (an effect per-pitcher trees see as row noise). Unlike the rejected
+   `org_effect`, it works per pitcher, not as a team-level shift. Cheapest: reuses the no-staff
+   fit. Start here, with a ceiling check on rate residuals.
+2. *Projection-free inputs.* Organization error and teammate quality against each pitcher's
+   shrunk three-season rate (`marts.ml_pitcher_shrunk`) instead of learned projections: plain dbt
+   features. Noisier (the baseline's own aging and regression misses leak in).
+3. *Sequential self-feeding fit.* Fit seasons in order: season t's org error from the
+   production model's own t-1 predictions, teammate quality from a quick no-staff pass. Exact and
+   rebuildable, about twice the fit time.
+4. *Usage half (separate track).* About half the team-level link is who gets the innings. Draw
+   pitcher rates around their projections in the injury simulation and let the staff optimizer
+   move innings toward pitchers who are pitching well.
+
+Bar for adoption: recover most of the 0.028-win gap with no frozen artifact.
 
 ## What we found (2026-12-03/04)
 

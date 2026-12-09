@@ -63,32 +63,30 @@ RATE_FEATURES = ["age", "season", *fx.history("pitcher")]
 INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 
 
-# Optional input groups, adopted into the production fit: staff context, org_error and staff_ip,
-# 2026-12-04 (team pitching WAR RMSE 4.61 to 4.59, slope 1.27 to 1.16, player level and wins
-# tied; docs/R&D/staff_effect.md); late-season stuff, recent_form, 2026-12-04 (rate RMSE 0.7868
-# to 0.7862, a tie, kept so better stuff grades carry through; docs/R&D/stuff_models.md), which
-# needs pitch_value v2's per-pitch grades; pitch_parts, 2026-12-06: the pitch-parts grades in
-# place of the raw Statcast inputs in the rate model (373 to 244 inputs; rate RMSE 2016-26
-# 0.7910 to 0.7915, a tie, kept for the smaller fit and so better grades carry through). The
-# innings model keeps the Statcast inputs and does not take the grades. A fit can leave any of
-# them out (`extra`) to test it.
-EXTRA = ("org_error", "staff_ip", "recent_form", "pitch_parts")
+# Optional input groups, adopted into the production fit: late-season stuff, recent_form,
+# 2026-12-04 (rate RMSE 0.7868 to 0.7862, a tie, kept so better stuff grades carry through;
+# docs/R&D/stuff_models.md), which needs pitch_value v2's per-pitch grades; pitch_parts,
+# 2026-12-06: the pitch-parts grades in place of the raw Statcast inputs in the rate model (373
+# to 244 inputs; rate RMSE 2016-26 0.7910 to 0.7915, a tie, kept for the smaller fit and so
+# better grades carry through). The innings model keeps the Statcast inputs and does not take
+# the grades. A fit can leave either out (`extra`) to test it. The staff-context inputs
+# (org_error, staff_ip; 2026-12-04 to 2026-12-08) were removed: they read a frozen first stage
+# that could not be rebuilt (docs/R&D/staff_effect.md).
+EXTRA = ("recent_form", "pitch_parts")
 PRODUCTION_EXTRA = EXTRA
 RATE_ONLY = ("pitch_parts",)    # extra groups the innings model does not take
 
 
 def extra_names(extra=()) -> list[str]:
-    """The inputs of the optional groups in `extra` (EXTRA): "org_error" and "staff_ip", staff
-    context (bucco.models.ml.staff); "recent_form", late-season stuff
+    """The inputs of the optional groups in `extra` (EXTRA): "recent_form", late-season stuff
     (bucco.models.ml.recent_form); "pitch_parts", pitch-parts grades (bucco.models.ml.pitch_parts),
     which replace the raw Statcast inputs in the rate model (`features`)."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
-    from bucco.models.ml import pitch_parts, recent_form, staff
+    from bucco.models.ml import pitch_parts, recent_form
 
     out = list(recent_form.FEATURES) if "recent_form" in extra else []
-    out += staff.names([g for g in extra if g in staff.GROUPS])
     return out + (list(pitch_parts.FEATURES) if "pitch_parts" in extra else [])
 
 
@@ -96,14 +94,11 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
     """season, mlbam_id and `extra_names(extra)`, or None."""
     if not extra_names(extra):
         return None
-    from bucco.models.ml import pitch_parts, recent_form, staff
+    from bucco.models.ml import pitch_parts, recent_form
 
     frames = []
     if "recent_form" in extra:
         frames.append(recent_form.features())
-    groups = [g for g in extra if g in staff.GROUPS]
-    if groups:
-        frames.append(staff.features(groups))
     if "pitch_parts" in extra:
         frames.append(pitch_parts.features())
     out = frames[0]

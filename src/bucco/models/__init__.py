@@ -21,8 +21,8 @@ REGISTRY = {
 # both optimizers re-run over learned injured-list draws, each team's replacement-level innings
 # valued by its organization's projected depth (bucco.models.depth_credit), international
 # signings' first season from their contracts (bucco.models.ml.international). Pitcher rates and
-# innings take staff context and late-season stuff (pitchers.PRODUCTION_EXTRA); the rate model
-# takes pitch-parts grades in place of raw Statcast.
+# innings take late-season stuff (pitchers.PRODUCTION_EXTRA); the rate model takes pitch-parts
+# grades in place of raw Statcast.
 FRONTIER = "ml_il_sim_depth"
 
 __all__ = [
