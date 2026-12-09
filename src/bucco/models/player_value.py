@@ -6,7 +6,9 @@
   POS_WEIGHTS by PA: bucco.models.ml.projections); `apply_external_def` replaces it with the mean
   of Steamer's and ZiPS's projected Def per PA where they have one, and `apply_fielding_rates`
   then replaces the fielding part with our own projection from Statcast fielding run value
-  (player_inputs.statcast_fielding_rates). See docs/R&D/fielding.md.
+  (player_inputs.statcast_fielding_rates); `apply_drs_blend` takes half of a non-catcher's
+  fielding from Defensive Runs Saved (player_inputs.drs_fielding_rates). See
+  docs/R&D/fielding.md.
 * Park fit (shown on the outlook, not in the forecast): how a batter's event mix suits a team's
   park (`batter_profiles`, `park_runs_per_pa`).
 
