@@ -470,3 +470,41 @@ projection. Throwers' reliability does not move (their share of e is small next 
 credit), and their agreement with Statcast and DRS falls slightly, as expected: both charge the
 thrower with the whole throwing error, as official scoring does. Adopted in the homebrew
 measure: v4r is the version to use.
+
+## Statcast's delta_run_exp misprices baserunners; RE24 instead (2026-12-09)
+
+From a runner on first and nobody out, Statcast's `delta_run_exp` values a ground-ball double
+play at −0.33 runs and a force out at −0.31, and a single at +0.44. `re24.py` computes run
+values from base-out run expectancy on the play-by-play (RE table per season; 2025 matches the
+standard table: 0.50 / 0.86 / 1.10 … with nobody out): double play −0.78, force out −0.33,
+single +0.65. Written to `re24_pa.parquet` by game and at-bat. Two earlier results used
+`delta_run_exp` for baserunner value and should be read with that in mind: run values instead of
+outs (v3, class means) and runs beyond the out (`advance.py`, "not a skill").
+
+## Double plays: starter and pivot (2026-12-09): adopted in the measure
+
+The outs credit counts only the first out of a double play. `dp_pivot.py`: 66,211 ground-ball
+chances with a runner on first and fewer than two outs that became an out (50% double plays).
+A cross-fitted classifier gives each its double-play chance (exit velocity, launch angle,
+spray, batter side, batter sprint speed, fielder, outs, runners, alignment, season; log loss
+0.536 against 0.693 for the base rate). e = double play − expected, worth the season's RE24 gap
+between a double play and another out from that state (mean 0.54 runs). Split between the
+starter and the pivot (second baseman when third or short starts it, shortstop when first or
+second does) by each role's true split-half variance: starter 5.0e-4 (r 0.18), pivot 5.2e-4
+(r 0.23), so half each. Double-play runs per starter-season: sd 2.4. Written as
+`fielding_plays_v4rd.parquet` (v4r plus adjustment rows).
+
+| | v4r | v4r + double plays |
+| --- | --- | --- |
+| Infield reliability | 0.422 | **0.448** |
+| Infield vs Statcast / DRS | 0.490 / 0.737 | **0.511** / 0.734 |
+| 2B reliability | 0.420 | **0.441** |
+| 2B vs Statcast / DRS | 0.499 / 0.762 | **0.518** / 0.745 |
+| 3B reliability | 0.395 | **0.413** |
+| 3B vs Statcast / DRS | 0.618 / 0.735 | **0.634** / 0.740 |
+| SS reliability | 0.483 | **0.515** |
+| SS vs Statcast / DRS | 0.422 / 0.701 | **0.448** / 0.707 |
+
+Every infield position gains reliability with validity kept or up: double plays are a real,
+shared skill of starter and pivot that the outs credit missed. Adopted: v4rd is the version to
+use.
