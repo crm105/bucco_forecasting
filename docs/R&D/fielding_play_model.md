@@ -239,3 +239,34 @@ weighted by chances, standard errors clustered by player. b (skill × difficulty
 Applied at each team's home park the term moves team runs by sd 0.14 (max 1.4). With the
 earlier finding that a player's home gap does not travel to his new park, the fit term is
 closed.
+
+## Why a better fielding projection does not lower wins error (2026-12-09)
+
+`why_wins.py`, team-seasons 2017–2026 without 2020 (270). Actual team fielding: runs saved on
+balls in play in run values, road plus home vs visitors (park-neutral; it includes the pitchers'
+contact and luck). Wins error = forecast − actual.
+
+1. Fielding surprise is large and matters: actual team fielding sd 39.8 runs, projected 10.5.
+   Wins error on surprise −0.107 (0.014) wins a run; knowing team fielding exactly would take
+   RMSE 9.60 → 8.71. Most of it is not predictable from players' records.
+2. The forecast passes fielding through at face value: 0.098 wins per projected run.
+3. The candidate's changes point the right way for fielding (corr with surprise +0.13) but the
+   wrong way for wins: frontier error on the change +0.27 (0.15) wins a run, where −0.1 would
+   mean it was worth its face value.
+4. Fielding is under-weighted in the forecast, not over: frontier error on projected fielding
+   −0.20 (0.05) wins a run, so a projected run is worth about 0.3 wins, not 0.1.
+5. No double counting with the pitchers: last season's actual team fielding does not predict
+   the error (−0.003 (0.016)) given the projection.
+6. Together: the play change is negatively correlated with the production projection (−0.29),
+   so it compresses the teams production rates best or worst. Production and play
+   projections side by side: actual fielding loads on play (1.55 (0.61)) not production
+   (−0.21 (0.59)), but wins error loads on production (−0.31 (0.15)) not play (+0.12 (0.15)).
+   Scaling projected fielding up, in sample (optimistic): ×3 takes the frontier 9.60 → 9.36,
+   the candidate 9.63 → 9.47.
+
+Reading: the play measure predicts outs on balls in play better, but production's projection
+carries wins information beyond that. Candidates: what Statcast and DRS measure that the play
+model does not (outfield arms, double plays, holding runners: runs that never show as a hit or
+an out), or a team-level factor fielding stands in for (the team pitching compression,
+team_pitching_compression memory/staff_effect.md). The ×3 is a lead, not a fix
+(fix-models-not-post-hoc-calibration).
