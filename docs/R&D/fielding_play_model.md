@@ -378,3 +378,30 @@ The play projection improves on every yardstick but still trails Statcast in the
 distance and hang time it is converging on what Statcast's catch probability already uses, minus
 the fielder's starting position. In the infield v4 is unchanged (vs DRS 0.393, vs Statcast
 0.295).
+
+## Projecting per chance instead of per PA (2026-12-09): no gain
+
+`chances.py` (v4 plays): each player's credit per chance at each position over the three seasons
+before (3:2:1), shrunk by k chances of zero, k per position from its split-half reliability
+(k = n(1 − r)/r for a half season of n chances: 1B 910, 2B 563, 3B 583, SS 612, LF 371,
+CF 321, RF 256), not tuned on outcomes. Projected runs = Σ rate × his chances per PA there ×
+PA. Pooled: one rate per chance across his positions, k their chance-weighted mean.
+
+Correlation of preseason projection with measured fielding next season (player-seasons
+2017–2026 without 2020, non-catchers, 200+ PA; outfielders / infielders by chance share):
+
+| Projection | All: DRS | All: play | OF: Statcast | OF: DRS | IF: DRS | IF: play |
+| --- | --- | --- | --- | --- | --- | --- |
+| Play per PA (current) | **0.383** | **0.394** | **0.455** | **0.376** | **0.393** | **0.396** |
+| Per chance, by position | 0.366 | 0.372 | 0.448 | 0.363 | 0.370 | 0.370 |
+| Per chance, by position, k/2 | 0.369 | 0.378 | 0.445 | 0.360 | 0.378 | 0.380 |
+| Per chance, by position, 2k | 0.359 | 0.363 | 0.446 | 0.361 | 0.361 | 0.358 |
+| Per chance, pooled | 0.378 | 0.389 | 0.454 | 0.370 | 0.385 | 0.393 |
+
+Team runs saved (r) and wins proxy (frontier 9.602): thirds with play per PA 0.332, 9.607;
+pooled per chance 0.330, 9.622; by position 0.322, 9.633.
+
+Per position loses: a rate split by position cannot borrow a player's skill at short for his
+games at second. Pooled per chance ties per PA. Plate appearances already track chances closely
+enough, and per-PA keeps the information that players who get more chances per PA (the
+middle of the field) are placed there because they field well. Closed.
