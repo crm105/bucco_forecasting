@@ -72,3 +72,29 @@ Also tested with this data and closed: a recency half-life (within 1% of 3:2:1 e
 Success: beat production on the all-games team outcome with the park main effect removed from
 the projection (checked across parks), improve the home-games outcome only through the fit term,
 then a wins backtest.
+
+## v2: runner speed, base-out state and the ballpark (2026-12-09)
+
+`plays_v2.py` adds the batter's sprint speed that season, runners on first/second/third and outs
+to the expected-out model (`q_nopark`), and the same plus the ballpark from the schedule
+(`q_park`). Skill credit is `made − q_park`; `q_park − q_nopark` is the park's main effect on
+the ball. `scoreboard.py` scores every version the same way (its v1 figures differ slightly from
+the tables above: the projection uses all plays and the park signature has no minimum chances).
+Outcomes: road games (skill), and home vs visitors in the same park and season (park main effect
+removed: skill plus fit).
+
+| | v1 | + speed, base-out | + ballpark (skill) |
+| --- | --- | --- | --- |
+| Log loss | 0.536 | 0.531 | **0.528** |
+| vs Savant range | 0.503 | 0.505 | **0.519** |
+| Year-to-year | 0.469 | 0.462 | 0.392 |
+| Park signature IF / OF | 0.11 / 0.32 | 0.13 / 0.32 | **−0.08 / −0.01** |
+| Road, alone (production 0.288) | 0.274 | 0.287 | **0.289** |
+| Road, thirds | 0.308 (6/9) | **0.313** (6/9) | 0.310 (5/9) |
+| Home vs visitors, alone (production 0.180) | 0.147 | 0.165 | **0.167** |
+| Home vs visitors, thirds | 0.184 (6/9) | **0.190** (7/9) | 0.189 (6/9) |
+
+Speed and base-out state: small, consistent gains; alone the measure now ties production on road
+games. The ballpark removes the park signature without losing outcome signal; part of the old
+year-to-year reliability was the park repeating. Every fold hit the 500-iteration cap, so the
+models are likely underfit.
