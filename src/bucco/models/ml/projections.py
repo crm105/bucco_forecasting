@@ -276,8 +276,9 @@ def load_ml_data(injury_sims: int, path=DUCKDB_PATH, drs_weight: float | None = 
 
 
 def make_ml_il_sim_depth_model():
-    """Factory for the registry: the frontier (see `load_ml_data`). From 2012."""
+    """Factory for the registry: the frontier (see `load_ml_data`). From 2012. Team runs to
+    wins (`DepthChartModel` in_runs; docs/R&D/war_to_wins.md)."""
     from bucco.models.depth_chart_model import DepthChartModel
     from bucco.models.player_inputs import IL_SIMS
 
-    return DepthChartModel(load_ml_data(IL_SIMS), name="ml_il_sim_depth")
+    return DepthChartModel(load_ml_data(IL_SIMS), name="ml_il_sim_depth", in_runs=True)

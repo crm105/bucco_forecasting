@@ -154,3 +154,25 @@ def test_model_name_and_source_appear_in_the_error():
     model.fit(_history())
     with pytest.raises(ValueError, match="steamer: no Steamer player projections for 2023"):
         model.predict(2023, date(2023, 3, 30), _features(2023))
+
+
+def test_the_runs_line_is_the_war_line_scaled_by_runs_per_win():
+    data = _data()
+    war_model = DepthChartModel(data)
+    runs_model = DepthChartModel(data, in_runs=True)
+    for model in (war_model, runs_model):
+        model.fit(_history())
+    assert runs_model.fitted_runs and not war_model.fitted_runs
+    rpw = data.runs_per_win(2023)
+    assert rpw == pytest.approx(data.runs_per_win(2022))
+    # one runs-per-win across seasons: the same line, its slope per run instead of per WAR
+    assert runs_model.slope * rpw == pytest.approx(war_model.slope)
+    a = war_model.predict(2023, date(2023, 3, 30), _features(2023))
+    b = runs_model.predict(2023, date(2023, 3, 30), _features(2023))
+    assert np.allclose(a["mean_win_pct"], b["mean_win_pct"])
+
+
+def test_the_runs_line_falls_back_to_one_win_per_war():
+    model = DepthChartModel(_data(), in_runs=True)
+    model.fit(_history(seasons=(2021,)))
+    assert not model.fitted_runs and model.slope == pytest.approx(THEORY_SLOPE)

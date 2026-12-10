@@ -20,6 +20,15 @@ Then, when the season's schedule is known (`matchups`), each team's win percenta
 for strength of schedule: its expected record against the opponents it actually plays (log5;
 see schedule.py). League wins still add up to the number of games.
 
+With `in_runs` (the frontier since 2026-12-10) the line is on team runs instead: team WAR times
+the runs per win the projections were built with (last season's league value), so
+
+    mean_win_pct = intercept + slope * (team runs - that season's league-average team runs)
+
+This is the WAR line without the per-season runs-per-win divisor: 9.240 against 9.252 wins RMSE
+(2014-26, 10 of 12 seasons better, t -1.5; docs/R&D/war_to_wins.md). With too few earlier
+seasons to fit, the model falls back to one win per WAR as before.
+
 Centering on the league average removes the drift in a system's overall WAR level between
 seasons, which would otherwise swamp the slope. The slope and intercept are an ordinary
 least-squares line over earlier seasons only; with fewer than MIN_TRAIN_SEASONS earlier seasons
@@ -129,6 +138,7 @@ class PlayerData:
         self._cache: dict[tuple[int, date | None], pd.Series] = {}
         self._parts: dict[tuple[int, date | None], pd.DataFrame] = {}
         self._players: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}
+        self._rpw: dict[tuple[int, date | None], float] = {}
 
     def team_war(self, season: int, as_of: date | None = None) -> pd.Series:
         """Depth-chart team WAR (batters + pitchers) per team_id for one season."""
@@ -136,6 +146,20 @@ class PlayerData:
         if key not in self._cache:
             self._cache[key] = self._compute(season, as_of)
         return self._cache[key]
+
+    def runs_per_win(self, season: int, as_of: date | None = None) -> float:
+        """The runs per win the projections' WAR was built with (lineup_optimizer.war_scale on
+        the season's batters, the same scale the optimizers use): team WAR times this is the
+        team's projected runs above replacement."""
+        from bucco.models.lineup_optimizer import war_scale
+
+        key = (season, as_of)
+        if key not in self._rpw:
+            rows = self._visible(self.batters, season, as_of).dropna(subset=["team_id"])
+            if rows.empty:
+                raise ValueError(f"no {self.source} player projections for {season}")
+            self._rpw[key] = war_scale(rows.rename(columns={"pa": "plate_appearances"}))[0]
+        return self._rpw[key]
 
     def player_allocations(self, season: int, as_of: date | None = None) -> dict | None:
         """The playing time and WAR team_war gave each player: {"batting": team_id, mlbam_id,
@@ -281,7 +305,8 @@ class DepthChartModel:
 
     name = "depth_chart"
 
-    def __init__(self, data: PlayerData, name: str | None = None, schedule: bool = True) -> None:
+    def __init__(self, data: PlayerData, name: str | None = None, schedule: bool = True,
+                 in_runs: bool = False) -> None:
         if name is not None:
             self.name = name
         self.data = data
@@ -291,6 +316,8 @@ class DepthChartModel:
         self.slope = THEORY_SLOPE
         self.sd = LUCK_SD
         self.n_train = 0
+        self.in_runs = in_runs     # fit the line on team runs, not team WAR (module notes)
+        self.fitted_runs = False   # whether the fitted line is per run (False: per WAR)
 
     def fit(self, history: pd.DataFrame) -> None:
         """`history` is team_seasons for earlier seasons; only full seasons with projections count."""
@@ -298,29 +325,33 @@ class DepthChartModel:
             else history
         rows = []
         for season in sorted(set(full["season"]) & self.seasons):
-            war = self.data.team_war(int(season))
             part = full[full["season"] == season][["team_id", "win_pct"]].copy()
-            part["w"] = part["team_id"].map(war - war.mean())
+            part["war"] = part["team_id"].map(self._centered(int(season), None, False))
+            part["w"] = (part["team_id"].map(self._centered(int(season), None, True))
+                         if self.in_runs else part["war"])
             rows.append(part.dropna())
-        train = pd.concat(rows) if rows else pd.DataFrame(columns=["team_id", "win_pct", "w"])
+        train = (pd.concat(rows) if rows
+                 else pd.DataFrame(columns=["team_id", "win_pct", "war", "w"]))
         self.n_train = len(rows)
         if len(rows) >= MIN_TRAIN_SEASONS:
             slope, intercept = np.polyfit(train["w"], train["win_pct"], 1)
             if slope > 0:
                 self.slope, self.intercept = float(slope), float(intercept)
                 self.sd = residual_sd(train["win_pct"] - (intercept + slope * train["w"]))
-                log.info("%s: %.2f wins per WAR over %d seasons", self.name, slope * GAMES, len(rows))
+                self.fitted_runs = self.in_runs
+                log.info("%s: %.3f wins per %s over %d seasons", self.name, slope * GAMES,
+                         "run" if self.in_runs else "WAR", len(rows))
                 return
+        self.fitted_runs = False            # the fallback line is one win per WAR
         self.intercept = float(train["win_pct"].mean()) if len(train) else 0.5
         self.slope = THEORY_SLOPE
-        self.sd = residual_sd(train["win_pct"] - (self.intercept + self.slope * train["w"])
+        self.sd = residual_sd(train["win_pct"] - (self.intercept + self.slope * train["war"])
                               if len(train) else pd.Series(dtype=float))
 
     def predict(self, season: int, as_of: date, features: pd.DataFrame) -> pd.DataFrame:
         if season not in self.seasons:
             raise ValueError(f"{self.name}: no {self.data.source} player projections for {season}")
-        war = self.data.team_war(season, as_of)
-        centered = war - war.mean()
+        centered = self._centered(season, as_of, self.fitted_runs)
         neutral = self.intercept + self.slope * centered
         if self.schedule:
             games = self.data.matchups[self.data.matchups["season"] == season]
@@ -331,3 +362,9 @@ class DepthChartModel:
                 neutral = schedule_adjusted(neutral, games)
         mean = features["team_id"].map(neutral)
         return forecast_frame(features, mean.fillna(self.intercept), self.sd)
+
+    def _centered(self, season: int, as_of: date | None, in_runs: bool) -> pd.Series:
+        """Team WAR (or runs, `in_runs`) minus the season's league average, by team_id."""
+        war = self.data.team_war(season, as_of)
+        centered = war - war.mean()
+        return centered * self.data.runs_per_win(season, as_of) if in_runs else centered
