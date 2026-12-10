@@ -20,7 +20,7 @@ Then, when the season's schedule is known (`matchups`), each team's win percenta
 for strength of schedule: its expected record against the opponents it actually plays (log5;
 see schedule.py). League wins still add up to the number of games.
 
-With `in_runs` (the frontier since 2026-12-10) the line is on team runs instead: team WAR times
+With `in_runs` (the frontier since 2026-12-09) the line is on team runs instead: team WAR times
 the runs per win the projections were built with (last season's league value), so
 
     mean_win_pct = intercept + slope * (team runs - that season's league-average team runs)

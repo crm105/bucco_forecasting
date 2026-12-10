@@ -23,7 +23,7 @@ flowchart TD
 
     sim["Injured-list simulation<br/>lineup and staff optimizers<br/>re-run in each draw"]
     depth["Depth credit<br/>replacement innings valued<br/>by org depth"]
-    wins["Team WAR to wins<br/>line fitted on earlier seasons,<br/>strength of schedule"]
+    wins["Team runs to wins<br/>line fitted on earlier seasons,<br/>strength of schedule"]
 
     bt["bucco backtest / evaluate<br/>every team, 2012 to 2026"]
     fc["bucco forecast<br/>upcoming season, saved by as-of date"]
@@ -40,7 +40,7 @@ flowchart TD
 
 - **Extract and build:** `bucco extract` downloads each source unchanged; `bucco build` runs dbt, which cleans each source (staging), joins players, teams and seasons (intermediate) and writes the tables the models read (marts).
 - **Player models:** `bucco fit-ml` fits learned models walk-forward, so each season is predicted only from earlier ones: a rate and a playing-time model for hitters and for pitchers, and an injured-list model for both. International signings' first season comes from their contracts. Defense comes from each player's positions, outside projections and his fielding record: for non-catchers half Statcast fielding run value and half Defensive Runs Saved, for catchers Statcast alone (it includes framing).
-- **Team forecast:** for each simulated injured-list draw, the lineup and staff optimizers share out plate appearances and innings to get team WAR. Innings no rostered pitcher covers are credited by the organization's depth, then team WAR becomes wins, adjusted for each team's schedule.
+- **Team forecast:** for each simulated injured-list draw, the lineup and staff optimizers share out plate appearances and innings to get team WAR. Innings no rostered pitcher covers are credited by the organization's depth, then team WAR, turned back into runs, becomes wins, adjusted for each team's schedule.
 - **Outputs:** the same model is scored on past seasons (`bucco backtest`), forecasts the upcoming one (`bucco forecast`), and feeds the HTML report and the team outlook. Steamer through the same lineup optimizer, and the naive baselines, are scored alongside as benchmarks.
 
 ## What the forecast looks like
@@ -59,7 +59,7 @@ Every model predicts the record of every MLB team for past seasons, using only w
 
 | Model | What it is | RMSE | Mean absolute miss |
 | --- | --- | --- | --- |
-| `ml_il_sim_depth` | Production: our own learned player projections (diagram above) | **9.31** | **7.43** |
+| `ml_il_sim_depth` | Production: our own learned player projections (diagram above) | **9.30** | **7.42** |
 | `steamer_optimized` | Benchmark: Steamer's public player projections through the same lineup optimizer | 9.58 | 7.71 |
 | `last_year` | Every team repeats last season's record | 11.77 | 9.50 |
 | `constant` | Every team wins 81 | 12.38 | 10.08 |

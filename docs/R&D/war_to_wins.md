@@ -34,7 +34,7 @@ season fitted only on the seasons before it (from 2012), no schedule adjustment 
 - The conversion is not where the error is; projected team WAR is (rate error above all). Not
   adopted. Reliever leverage (FIP-based WAR weights every inning alike) is untested.
 
-## Team runs instead of WAR (2026-12-09), no gain
+## Team runs instead of WAR (2026-12-09), adopted
 
 Tested on the frontier (`ml_il_sim_depth`, 50 injury draws). Each team's mean allocations over
 the draws were split back into runs:
@@ -94,8 +94,10 @@ does best of the three. If the divisor's accuracy were what mattered, the consta
 The mechanism is half supported, and all three are within 0.012 wins. Runs line against the WAR
 line: one-sided sign test p 0.02 (three of the ten "better" seasons gain under 0.1), paired t
 over seasons p 0.15, over team-seasons p 0.44, best of six alternatives. A 3% slope error on a
-team 10 WAR from average is 0.3 wins, small against a 9-win miss. Not adopted: too small to
-matter and not clearly real.
+team 10 WAR from average is 0.3 wins, small against a 9-win miss. Adopted 2026-12-09 at the user's call (`DepthChartModel(in_runs=True)`): it costs nothing.
+Production backtest 2012-26: 9.311 to 9.303 wins RMSE (MAE 7.43 to 7.42), 10 of 14 seasons
+better, t −1.1. The WAR line's results are kept as `ml_il_sim_depth.war_line`. The 2027
+forecast moves at most 0.1 wins per team.
 
 The conversion is closed: WAR, runs and Pythagorean are within 0.03 wins of each other. Don't
-re-propose.
+re-propose further forms.
