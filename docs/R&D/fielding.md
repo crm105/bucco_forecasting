@@ -75,7 +75,7 @@ Adopted 2026-12-08 into the frontier, `ml_il_sim_depth`. Actual WAR in `bucco ev
 fielding run value and centered DRS for non-catchers, Statcast alone for catchers. This changes
 the player-level scores; wins are unaffected.
 
-## DRS with its double-play and arm parts (2026-12-09): ties
+## DRS with its double-play and arm parts (2026-12-09): adopted
 
 Baseball-Reference's DRS total (`runs_field`, our `drs_runs`) leaves out its double-play
 (`runs_infield`) and outfield-arm (`runs_outfield`) parts, which Statcast's fielding run value
@@ -98,4 +98,9 @@ Both production halves therefore measured different things.
 | Fielding projection error (runs) | 5.07 | **5.05** |
 
 Forecasts move little (sd 0.2 wins per team); season wins differences go both ways. The
-fielding projection gains on its own target in 7 of 9 seasons. A tie elsewhere.
+fielding projection gains on its own target in 7 of 9 seasons. A tie elsewhere; adopted for
+consistency (both halves now cover the same plays) and the fielding gain, at no cost:
+`drs_fielding_rates` takes the parts by default (parts=False for the total alone), and the
+candidate's backtest results became the frontier's. By season (wins RMSE, candidate minus
+frontier): 2012 −0.01, 2013 +0.02, 2014 +0.06, 2015 −0.06, 2016 0.00, 2017 +0.06, 2018 +0.02,
+2019 −0.04, 2021 0.00, 2022 +0.03, 2023 0.00, 2024 +0.02, 2025 0.00, 2026 −0.02.

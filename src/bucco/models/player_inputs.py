@@ -90,15 +90,15 @@ CATCHER_SHARE = 0.5          # share of his games at catcher, last three seasons
 
 
 def drs_fielding_rates(path=DUCKDB_PATH, weights: tuple = FIELDING_WEIGHTS,
-                       reg_pa: float = DRS_REG_PA, parts: bool = False) -> pd.DataFrame:
+                       reg_pa: float = DRS_REG_PA, parts: bool = True) -> pd.DataFrame:
     """season (target), mlbam_id, drs_rate, is_catcher: each batter's Defensive Runs Saved per
     PA (Baseball-Reference, centered on the league's rate each season) over the three seasons
     before (`weights`, last first), with `reg_pa` PA of zero added in; a season he batted with
     no DRS row counts 0. is_catcher: at least CATCHER_SHARE of his games in those seasons at
     catcher (Baseball-Reference's catcher DRS has no framing, so catchers keep Statcast's).
     parts: add DRS's double-play (runs_infield) and outfield-arm (runs_outfield) runs, which
-    Baseball-Reference's total leaves out and Statcast's fielding run value includes
-    (docs/R&D/fielding_play_model.md)."""
+    Baseball-Reference's total leaves out and Statcast's fielding run value includes (the
+    frontier since 2026-12-09; False: the total alone; docs/R&D/fielding.md)."""
     with duckdb.connect(str(path), read_only=True) as con:
         drs = ("coalesce(d.drs_runs, 0) + coalesce(d.drs_infield_runs, 0) "
                "+ coalesce(d.drs_outfield_runs, 0)") if parts else "coalesce(d.drs_runs, 0)"
