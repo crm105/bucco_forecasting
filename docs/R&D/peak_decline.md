@@ -73,7 +73,7 @@ added to production's inputs, saved as `ml_hitters_peak.parquet` and `ml_pitcher
 | Hitter offense, 100+ PA (runs/600) | 16.191 | 16.181 | 3 of 9 |
 | Hitter PA (RMSE) | 145.74 | 146.10 | 4 of 9 |
 | Hitter PA (WAR-weighted) | 0.4837 | 0.4845 | |
-| Pitcher rate, 30+ IP (runs/9) | 0.7651 | 0.7665 | 3 of 10 |
+| Pitcher rate, 30+ IP (runs/9) | 0.7651 | 0.7665 | 3 of 9 |
 | Pitcher innings (RMSE) | 37.72 | 37.62 | 6 of 9 |
 | Pitcher innings (WAR-weighted) | 0.4440 | 0.4422 | |
 
