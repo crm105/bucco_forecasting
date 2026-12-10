@@ -18,7 +18,9 @@ REGISTRY = {
 
 # The model we stand behind: the default for `bucco report`, `bucco outlook` and `bucco
 # evaluate`. Learned models fitted on players' history alone (docs/R&D/ml_without_marcel.md),
-# both optimizers re-run over learned injured-list draws, each team's replacement-level innings
+# team batting from each batter's learned PA as given and team pitching from the staff optimizer
+# over learned injured-list draws (the lineup optimizer's lineups feed the outlook only:
+# docs/R&D/frontier_ablations.md), each team's replacement-level innings
 # valued by its organization's projected depth (bucco.models.depth_credit), international
 # signings' first season from their contracts (bucco.models.ml.international). Pitcher rates and
 # innings take late-season stuff (pitchers.PRODUCTION_EXTRA); the rate model takes pitch-parts

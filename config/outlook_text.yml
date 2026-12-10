@@ -178,8 +178,10 @@ source_labels:
   ml_il: >-
     Our own learned models from players' history alone, no Marcel (hitters' PA and offense,
     pitchers' innings and rates, with Statcast inputs, pitcher rates from our pitch-by-pitch
-    grades; each player's injured-list time drawn from a learned injury model and lineups and
-    staffs re-optimized in each of 50 simulated seasons; fielding from Statcast fielding run
+    grades; each player's injured-list time drawn from a learned injury model and staffs
+    re-optimized in each of 50 simulated seasons; the forecast counts each hitter at his learned
+    plate appearances, and the lineup optimizer only places hitters by position on this page;
+    fielding from Statcast fielding run
     value, Steamer and ZiPS where there is none)
 
 # Sentences that depend on where the projections come from: pitching (positions intro), rate

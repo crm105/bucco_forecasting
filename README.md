@@ -17,7 +17,7 @@ The production model, `ml_il_sim_depth`, runs from raw data to the report like t
 
 - **Extract and build:** `bucco extract` downloads each source unchanged; `bucco build` runs dbt, which cleans each source (staging), joins players, teams and seasons (intermediate) and writes the tables the models read (marts).
 - **Player models:** `bucco fit-ml` fits learned models walk-forward, so each season is predicted only from earlier ones: a rate and a playing-time model for hitters and for pitchers, and an injured-list model for both. International signings' first season comes from their contracts. Defense comes from each player's positions, outside projections and his fielding record: for non-catchers half Statcast fielding run value and half Defensive Runs Saved, for catchers Statcast alone (it includes framing).
-- **Team forecast:** for each simulated injured-list draw, the lineup and staff optimizers share out plate appearances and innings to get team WAR. Innings no rostered pitcher covers are credited by the organization's depth, then team WAR, turned back into runs, becomes wins, adjusted for each team's schedule.
+- **Team forecast:** team batting WAR counts each rostered hitter at his learned plate appearances; for each simulated injured-list draw the staff optimizer shares out innings for team pitching WAR (the lineup optimizer still runs there, for the outlook's lineups). Innings no rostered pitcher covers are credited by the organization's depth, then team WAR, turned back into runs, becomes wins, adjusted for each team's schedule.
 - **Outputs:** the same model is scored on past seasons (`bucco backtest`), forecasts the upcoming one (`bucco forecast`), and feeds the HTML report and the team outlook. Steamer through the same lineup optimizer, and the naive baselines, are scored alongside as benchmarks.
 
 ## What the forecast looks like
@@ -36,7 +36,7 @@ Every model predicts the record of every MLB team for past seasons, using only w
 
 | Model | What it is | RMSE | Mean absolute miss |
 | --- | --- | --- | --- |
-| `ml_il_sim_depth` | Production: our own learned player projections (diagram above) | **9.30** | **7.42** |
+| `ml_il_sim_depth` | Production: our own learned player projections (diagram above) | **9.29** | **7.40** |
 | `steamer_optimized` | Benchmark: Steamer's public player projections through the same lineup optimizer | 9.58 | 7.71 |
 | `last_year` | Every team repeats last season's record | 11.77 | 9.50 |
 | `constant` | Every team wins 81 | 12.38 | 10.08 |
@@ -72,7 +72,7 @@ Data that can be downloaded again isn't stored in the repo; each extract module 
 - [x] Plan written
 - [x] Old per-game model archived (git tag `pre-cleanup`)
 - [x] Project layout, historical team records, testing setup and simple models
-- [x] Own player projections: learned hitter, pitcher and injured-list models, lineups and staffs re-optimized over simulated injured-list draws (`ml_il_sim_depth`, the production model; Steamer through the same lineup optimizer is the benchmark)
+- [x] Own player projections: learned hitter, pitcher and injured-list models, hitters at their learned plate appearances and staffs re-optimized over simulated injured-list draws (`ml_il_sim_depth`, the production model; Steamer through the same lineup optimizer is the benchmark)
 - [x] League report and Pirates outlook pages
 - [ ] Division and playoff odds
 - [ ] Publish a first 2027 forecast before Opening Day
