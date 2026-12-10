@@ -597,3 +597,68 @@ Noise yardstick, fixed DRS (v4rda = v4rd + half-weight arms, `fielding_plays_v4r
 With the fixed yardstick double plays also gain against DRS (infield 0.730 → 0.751), which the
 old one hid. The weight was picked on these yardsticks, one parameter, and agrees with the
 slopes and with the reliability peak. v4rda is the measure.
+
+## How v4rda performs beyond the noise yardstick (2026-12-09)
+
+From v4 on, every version had been judged only on `reliability.py` (split-half plus same-season
+agreement). Three further checks on v4rda.
+
+**1. Projection against next season.** `cross_yardstick.py` now scores several plays files side
+by side, measures DRS with its double-play and arm parts, and adds a DRS projection with those
+parts ("DRS full") and production built on it. Player-seasons 2017–2026 without 2020,
+non-catchers, 200+ PA; correlation of the preseason projection with the season's measured
+fielding, season-centered. Diagonal cells (own source) are inflated.
+
+| Projection ↓ / measured → | Statcast | DRS + parts | Play v4rda |
+| --- | --- | --- | --- |
+| Statcast | *0.556* | 0.350 | 0.329 |
+| DRS (production's, no parts) | 0.394 | 0.455 | 0.415 |
+| DRS + parts | **0.421** | *0.477* | **0.433** |
+| Play v2 | 0.345 | 0.365 | *0.380* |
+| Play v4 | 0.349 | 0.379 | *0.394* |
+| Play v4rda | 0.369 | **0.398** | *0.411* |
+| Production (½ Statcast, ½ DRS) | 0.530 | 0.444 | 0.411 |
+| Production with DRS + parts | 0.534 | 0.453 | 0.417 |
+| Thirds (Statcast, DRS + parts, play v4rda) | 0.504 | 0.457 | 0.437 |
+
+- Each step from v2 to v4rda also projects better, against every yardstick and in both the
+  infield and outfield: the gains are not only within the season.
+- The play projection still trails DRS + parts against Statcast (0.369 vs 0.421), and DRS +
+  parts predicts next season's *play* measure better than play's own history does (0.433 vs
+  0.411). Restricting to 2019–2026, where every source has three seasons of history, changes
+  nothing (0.410 vs 0.423), so the play file starting in 2016 is not the reason.
+- Production with DRS + parts beats production on every yardstick and split (all: 0.534 /
+  0.453, against 0.530 / 0.444). The production fix has support; not changed here.
+- Adding play to the blend (thirds) does not beat production with DRS + parts against the mean
+  of Statcast and DRS (0.529 vs 0.541).
+
+**2. Pieces against their counterparts** (`components.py`; same season, non-catchers, 150+
+chances; ours in runs, arms at half weight):
+
+| Piece | n | r with Statcast part | r with DRS part | Statcast vs DRS |
+| --- | --- | --- | --- | --- |
+| Outs credit vs range | 2,913 | 0.597 | 0.757 (total) | 0.635 |
+| Receiving (first basemen) | 774 | 0.402 | | |
+| Double plays | 1,898 | 0.483 | 0.613 | 0.566 |
+| Arms | 1,612 | 0.592 | 0.652 | 0.725 |
+
+Every piece agrees with the outside systems about as well as they agree with each other; outs
+credit and double plays sit closer to DRS than Statcast does.
+
+**3. Year-to-year stability** (season rate per PA against the next season's, 200+ PA both,
+same infield/outfield group, without 2020):
+
+| | n | Statcast | DRS + parts | Play v4rda | DRS → next play | Statcast → next play |
+| --- | --- | --- | --- | --- | --- | --- |
+| All | 1,805 | **0.534** | 0.434 | 0.361 | 0.368 | 0.295 |
+| Infield | 1,057 | 0.444 | **0.457** | 0.356 | 0.381 | 0.208 |
+| Outfield | 748 | **0.647** | 0.404 | 0.374 | 0.360 | 0.451 |
+
+The play measure is the least stable from season to season, although its split-half
+reliability within a season is about 0.45–0.49. In the outfield, last season's Statcast
+predicts next season's play measure better than play does itself (0.451 vs 0.374); in the
+infield, DRS does (0.381 vs 0.356). So the other systems hold more of the persistent part of
+what the play measure sees. A plausible mechanism: something persistent within a season but not
+across seasons is in the play measure, such as team positioning or the staff's contact, which
+the ball model does not see (it has no fielder starting positions). Test: compare the year-to-
+year drop for players who change teams with those who stay.
