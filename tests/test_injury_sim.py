@@ -46,3 +46,13 @@ def test_draws_change_a_teams_value_and_are_repeatable():
     a = sim.simulate_season(bat, pit, rep=0.03, rpw=10.0, n_sims=5, seed=3, workers=1)
     b = sim.simulate_season(bat, pit, rep=0.03, rpw=10.0, n_sims=5, seed=3, workers=1)
     assert a.equals(b) and a.iloc[0]["sd"] > 0
+
+
+
+def test_performance_draws_have_the_fitted_spread():
+    rng = np.random.default_rng(0)
+    d = sim._perf(np.array([600.0, 50.0]), "bat", 20_000, rng)
+    tau, s, floor = sim.PERF_SPREAD["bat"]
+    assert d[:, 0].std() == pytest.approx(np.hypot(tau, s / np.sqrt(600)), rel=0.03)
+    # below the floor the noise is the floor's
+    assert d[:, 1].std() == pytest.approx(np.hypot(tau, s / np.sqrt(floor)), rel=0.03)

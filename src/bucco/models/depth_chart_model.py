@@ -104,6 +104,9 @@ class PlayerData:
     mean over the draws) or "learned" (each listed batter at his own projected PA and WAR, as
     the projections give them; the draws still run the lineup optimizer, whose mean lineups stay
     in `sim_allocations` for the outlook). docs/R&D/frontier_ablations.md.
+    perf_draws: performance draws in the injury simulation ({"k_bat", "k_pit"}: the share of a
+    player's drawn season miss teams act on; injury_sim.PERF_SPREAD); None: off. keep_draws:
+    keep every draw's playing time by player in `sim_draws` (season -> frame).
     """
 
     def __init__(self, batters: pd.DataFrame, pitchers: pd.DataFrame,
@@ -116,7 +119,8 @@ class PlayerData:
                  sim_cap: float | None = None,
                  rates: dict[str, pd.DataFrame] | None = None,
                  depth_credit: pd.DataFrame | None = None,
-                 batting_pa: str = "optimized") -> None:
+                 batting_pa: str = "optimized", perf_draws: dict | None = None,
+                 keep_draws: bool = False) -> None:
         if injury_sims and injury_probs is None:
             raise ValueError("injury draws need each player's injured-list probabilities")
         self.source = source
@@ -133,6 +137,9 @@ class PlayerData:
         if batting_pa not in ("optimized", "learned"):
             raise ValueError(f"batting_pa must be 'optimized' or 'learned', not {batting_pa!r}")
         self.batting_pa = batting_pa
+        self.perf_draws = perf_draws        # injury_sim.simulate_season `perf`
+        self.keep_draws = keep_draws        # keep every draw's playing time in `sim_draws`
+        self.sim_draws: dict[int, pd.DataFrame] = {}
         self.sim_sd: dict[int, pd.Series] = {}     # team WAR sd over injury draws, by season
         # mean playing time by position (batting) and pool (pitching) over the injury draws
         self.sim_allocations: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}
@@ -258,7 +265,10 @@ class PlayerData:
         pit = self._with_il_probs(pit, season, "pitcher")
         res, players = injury_sim.simulate_season(
             bat, pit, rep, rpw, options=team_opts, n_sims=self.injury_sims, seed=season,
-            cap=self.sim_cap, leverage=self.leverage, players=True)
+            cap=self.sim_cap, leverage=self.leverage, players=True, perf=self.perf_draws,
+            keep_draws=self.keep_draws)
+        if self.keep_draws:
+            self.sim_draws[season] = players["draws"].assign(season=season)
         res = res.set_index("team_id")
         self.sim_sd[season] = res["sd"]
         self.sim_allocations[(season, as_of)] = players
