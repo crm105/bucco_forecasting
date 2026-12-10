@@ -9,7 +9,9 @@ hit), in runs (0.8 an out). Seasons 2016-2026.
    (by game_pk), players with 40+ chances in each half; correlation, and stepped up to a full
    season (Spearman-Brown, 2r / (1 + r))
 2. validity: the same season's credit against Statcast fielding runs and DRS (centered on the
-   league's rate per PA), player-seasons with 200+ chances, non-catchers
+   league's rate per PA), player-seasons with 200+ chances, non-catchers. Baseball-Reference's
+   DRS total leaves out its double-play (runs_infield) and outfield-arm (runs_outfield) parts,
+   which Statcast's total includes, so DRS here is the total plus those two parts
 By infield (3-6) and outfield (7-9). Higher reliability with validity kept = less noise.
 """
 import sys
@@ -25,7 +27,7 @@ FILES = ["fielding_plays_v2.parquet", *sys.argv[1:]]
 
 with duckdb.connect(str(DUCKDB_PATH), read_only=True) as con:
     m = con.sql("select b.season, b.mlbam_id, b.pa, f.fielding_runs as statcast, "
-                "d.drs_runs as drs from marts.player_batting_seasons b "
+                "d.drs_runs + d.drs_infield_runs + d.drs_outfield_runs as drs from marts.player_batting_seasons b "
                 "left join staging.stg_savant__fielding f using (season, mlbam_id) "
                 "left join staging.stg_bref__fielding d using (season, mlbam_id) "
                 "where not b.is_pitcher and b.pa > 0").df()

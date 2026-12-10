@@ -542,3 +542,58 @@ position, so the extra reliability is persistent structure that is not run value
   teammates'-outs-free rule removed, and the multinomial puts it back.
 
 Reliability alone can be gamed; validity has to move with it. The rule-based credit stays.
+
+## Outfield arms valued by RE24 (2026-12-09): adopted in the measure, half weight
+
+Redo of runs beyond the out with RE24 in place of `delta_run_exp`, outfielders only (infield
+double plays have their own credit). `of_arms.py`: 612,545 balls fielded by an outfielder; a
+cross-fitted regressor predicts each ball's RE24 from the ball (with hit distance), batter
+speed, runners, outs, park and outcome class (out by 7, 8 or 9, single, double, triple, error);
+R² 0.908, residual sd 0.21 runs with runners on, 0.09 with the bases empty. The residual
+(runners held, thrown out, advancing on the throw or tag-up) goes to the outfielder who handled
+the ball.
+
+Valued by `delta_run_exp` this was "not a skill" (year to year −0.01). Valued by RE24 it is a
+noisy skill:
+
+| Outfield arm credit, player-seasons | |
+| --- | --- |
+| Split-half reliability, full season | 0.274 |
+| Year to year r (150+ balls both seasons) | 0.109 |
+| Same-season r with Statcast arm runs | 0.600 |
+| Same-season r with DRS's outfield-arm part | 0.670 |
+| sd (ours / Statcast's) | 3.8 / 2.4 runs |
+
+**Yardstick fix.** Baseball-Reference's DRS total (`runs_field`) leaves out its double-play
+(`runs_infield`) and outfield-arm (`runs_outfield`) parts, which Statcast's total includes:
+adding them raises DRS's agreement with Statcast from 0.540 to 0.594 (players not mainly at 2B, 3B or SS) and 0.543 to
+0.568 (infielders). `reliability.py`'s DRS is now the total plus both parts. Under the old
+yardstick arms looked like a loss against DRS (0.811 → 0.684) because it could not see them.
+Production's fielding (`player_inputs.py`, `player_team_seasons.sql`) uses the same total, so
+its DRS half also has no arms or double plays; not changed here.
+
+Arm weight: our arm credit is noisier than either system's (their slopes on it 0.38 and 0.53).
+Outfielders, 200+ chances, range credit + w × arm credit, same-season correlation:
+
+| w | vs Statcast total | vs DRS + parts | vs their sum |
+| --- | --- | --- | --- |
+| 0 | 0.698 | 0.763 | 0.786 |
+| 0.25 | 0.733 | 0.800 | 0.824 |
+| **0.5** | **0.742** | **0.810** | **0.835** |
+| 0.75 | 0.735 | 0.801 | 0.826 |
+| 1 | 0.717 | 0.782 | 0.806 |
+
+Noise yardstick, fixed DRS (v4rda = v4rd + half-weight arms, `fielding_plays_v4rda.parquet`):
+
+| | v4r | v4rd | v4rda | v4rd + full-weight arms |
+| --- | --- | --- | --- | --- |
+| Outfield reliability | 0.481 | 0.481 | **0.487** | 0.455 |
+| Outfield vs Statcast / DRS | 0.704 / 0.768 | 0.704 / 0.768 | **0.746 / 0.814** | 0.719 / 0.784 |
+| Infield reliability | 0.422 | **0.448** | **0.448** | |
+| Infield vs Statcast / DRS | 0.490 / 0.730 | **0.511 / 0.751** | **0.511 / 0.751** | |
+| SS vs Statcast / DRS | 0.422 / 0.692 | **0.448 / 0.725** | | |
+| All vs Statcast / DRS | 0.563 / 0.733 | 0.571 / 0.743 | **0.597 / 0.766** | 0.601 / 0.764 |
+
+With the fixed yardstick double plays also gain against DRS (infield 0.730 → 0.751), which the
+old one hid. The weight was picked on these yardsticks, one parameter, and agrees with the
+slopes and with the reliability peak. v4rda is the measure.
