@@ -72,22 +72,24 @@ INNINGS_FEATURES = [*RATE_FEATURES, "ml_runs9", *OPENING_DAY, *CONTEXT]
 # the grades. A fit can leave either out (`extra`) to test it. The staff-context inputs
 # (org_error, staff_ip; 2026-12-04 to 2026-12-08) were removed: they read a frozen first stage
 # that could not be rebuilt (docs/R&D/staff_effect.md).
-EXTRA = ("recent_form", "pitch_parts")
-PRODUCTION_EXTRA = EXTRA
+EXTRA = ("recent_form", "pitch_parts", "peak_decline")
+PRODUCTION_EXTRA = ("recent_form", "pitch_parts")
 RATE_ONLY = ("pitch_parts",)    # extra groups the innings model does not take
 
 
 def extra_names(extra=()) -> list[str]:
     """The inputs of the optional groups in `extra` (EXTRA): "recent_form", late-season stuff
     (bucco.models.ml.recent_form); "pitch_parts", pitch-parts grades (bucco.models.ml.pitch_parts),
-    which replace the raw Statcast inputs in the rate model (`features`)."""
+    which replace the raw Statcast inputs in the rate model (`features`); "peak_decline", decline
+    from peak in Statcast skills (bucco.models.ml.peak_decline), in both models."""
     unknown = set(extra) - set(EXTRA)
     if unknown:
         raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
-    from bucco.models.ml import pitch_parts, recent_form
+    from bucco.models.ml import peak_decline, pitch_parts, recent_form
 
     out = list(recent_form.FEATURES) if "recent_form" in extra else []
-    return out + (list(pitch_parts.FEATURES) if "pitch_parts" in extra else [])
+    out += list(pitch_parts.FEATURES) if "pitch_parts" in extra else []
+    return out + (peak_decline.names("pitcher") if "peak_decline" in extra else [])
 
 
 def extra_frame(extra=()) -> pd.DataFrame | None:
@@ -101,6 +103,9 @@ def extra_frame(extra=()) -> pd.DataFrame | None:
         frames.append(recent_form.features())
     if "pitch_parts" in extra:
         frames.append(pitch_parts.features())
+    if "peak_decline" in extra:
+        from bucco.models.ml import peak_decline
+        frames.append(peak_decline.features("pitcher", range(2016, 2100)))
     out = frames[0]
     for f in frames[1:]:
         out = out.merge(f, on=["season", "mlbam_id"], how="outer")

@@ -74,20 +74,36 @@ OFFENSE_FEATURES = [*[c for c in RATE_FEATURES if c not in hitter_skills.replace
                     *hitter_skills.FEATURES]
 
 
-def features(model: str) -> list[str]:
-    """Inputs of "offense" or "PA"."""
-    return list(OFFENSE_FEATURES if model == "offense" else PA_FEATURES)
+EXTRA = ("peak_decline",)      # optional input groups (both models); none in production
+PRODUCTION_EXTRA: tuple[str, ...] = ()
 
 
-def frames(path=DUCKDB_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
+def features(model: str, extra=PRODUCTION_EXTRA) -> list[str]:
+    """Inputs of "offense" or "PA", with the optional groups in `extra` (EXTRA):
+    "peak_decline", decline from peak in Statcast skills (bucco.models.ml.peak_decline)."""
+    unknown = set(extra) - set(EXTRA)
+    if unknown:
+        raise ValueError(f"unknown extra inputs {sorted(unknown)}; choose from {EXTRA}")
+    from bucco.models.ml import peak_decline
+
+    out = list(OFFENSE_FEATURES if model == "offense" else PA_FEATURES)
+    return out + (peak_decline.names("batter") if "peak_decline" in extra else [])
+
+
+def frames(path=DUCKDB_PATH, extra=PRODUCTION_EXTRA) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(offense rows: everyone in marts.ml_batter_features, target y = MLB offense runs per 600
     PA, weight vol = MLB PA; PA rows: position players on an Opening Day 40-man roster from
     FIRST_TRAIN, target y = MLB PA (0 if none), vol = 1, with Opening Day status and mlb_prev,
-    last season's MLB PA). Targets are unknown for the upcoming season."""
+    last season's MLB PA). Targets are unknown for the upcoming season. `extra`: optional input
+    groups (EXTRA) merged into both."""
     with duckdb.connect(str(path), read_only=True) as con:
         status = con.sql("select season, mlbam_id, il_group "
                          "from marts.player_preseason_status").df()
     f = fx.load("batter", path)
+    if "peak_decline" in extra:
+        from bucco.models.ml import peak_decline
+        f = f.merge(peak_decline.features("batter", f["season"].unique(), path),
+                    on=["season", "mlbam_id"], how="left")
     rate = f.merge(hitter_skills.features(), on=["season", "mlbam_id"], how="left")
     rate["y"] = rate["target_off_runs"] / rate["target_pa"].where(rate["target_pa"] > 0) * 600
     rate["vol"] = rate["target_pa"].fillna(0.0)
@@ -189,13 +205,15 @@ def pa_rows(rows: pd.DataFrame, off: pd.DataFrame, path=DUCKDB_PATH) -> pd.DataF
 
 
 def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN,
-                 reuse: pd.DataFrame | None = None) -> pd.DataFrame:
+                 reuse: pd.DataFrame | None = None,
+                 extra=PRODUCTION_EXTRA) -> pd.DataFrame:
     """Fit both models walk-forward (offense for every season from FIRST_TRAIN, PA from
     FIRST_PREDICTED, to the upcoming one) and save season, mlbam_id, ml_off600 and ml_pa
     (rostered hitters) to `out` (None: don't save). .attrs: "scores" (holdout RMSE), "rows" and "rate" (the model rows) and "models" (offense, PA: target season -> fitted
     model). `reuse`: offense walk-forward predictions (season, mlbam_id, pred) made with these
-    exact settings, kept for their seasons instead of refitted (not the upcoming one)."""
-    rate, rows = frames(path)
+    exact settings, kept for their seasons instead of refitted (not the upcoming one).
+    `extra`: optional input groups (EXTRA)."""
+    rate, rows = frames(path, extra)
     upcoming = int(rate["season"].max())
     rate_targets = [t for t in range(FIRST_TRAIN, upcoming + 1) if t not in SHORTENED]
     targets = [t for t in rate_targets if t >= FIRST_PREDICTED]
@@ -206,14 +224,14 @@ def fit_and_save(path=DUCKDB_PATH, out=PREDICTIONS_OWN,
     kept = reuse[reuse["season"].isin(rate_targets) & (reuse["season"] < upcoming)] \
         if reuse is not None else reuse
     fit_targets = [t for t in rate_targets if kept is None or t not in set(kept["season"])]
-    off = walk_forward(rate_train, rate, features("offense"), fit_targets,
+    off = walk_forward(rate_train, rate, features("offense", extra), fit_targets,
                        centered=True, models=models["offense"], early_stopping=False)
     if kept is not None:
         off = pd.concat([kept[["season", "mlbam_id", "pred"]], off], ignore_index=True)
     rows = pa_rows(rows, off, path)
     train = rows[rows["y"].notna()]
     log.info("Fitting hitter PA")
-    pred = walk_forward(train, rows, features("PA"), targets, centered=False,
+    pred = walk_forward(train, rows, features("PA", extra), targets, centered=False,
                         models=models["PA"])
     pred["pred"] = pred["pred"].clip(lower=0.0)
     slopes: dict[int, float] = {}
