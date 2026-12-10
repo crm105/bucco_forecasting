@@ -33,3 +33,49 @@ season fitted only on the seasons before it (from 2012), no schedule adjustment 
   does, and finds no curvature to use. Its small gain at the extremes (72 team-seasons) is noise.
 - The conversion is not where the error is; projected team WAR is (rate error above all). Not
   adopted. Reliever leverage (FIP-based WAR weights every inning alike) is untested.
+
+## Team runs instead of WAR (2026-12-09), no gain
+
+Tested on the frontier (`ml_il_sim_depth`, 50 injury draws). Each team's mean allocations over
+the draws were split back into runs:
+
+* offense: batting WAR × runs per win − PA × replacement runs, minus fielding;
+* fielding: PA × (def at the slot played − positional adjustment) / 700;
+* pitching: allocation WAR × runs per win − IP × replacement runs for the pool (SP or RP), plus
+  the leverage and depth-credit terms.
+
+Positional and replacement terms sum to a per-season constant, because every team gets 6,240 PA
+and 1,450 IP, so centring by season removes them. Fits are walk-forward from 2012, scored
+2014–26 without 2020, with the schedule adjustment applied as in production. Scripts:
+`docs/R&D/scripts/team_runs.py` (extract) and `fit_runs.py` (fits). The rebuilt production line
+scores 9.252 here against 9.249 in the saved backtest: same seeds, tiny drift, largest in 2021
+(0.35 wins on one team). Every variant uses the same rebuilt parts.
+
+| Conversion (wins, 2014–26, 360 team-seasons) | RMSE | Mean abs | Seasons better than WAR line | t |
+| --- | --- | --- | --- | --- |
+| WAR line (production) | 9.252 | 7.365 | | |
+| Runs, one line (same terms as WAR) | **9.240** | **7.349** | 10 of 12 | −1.5 |
+| Runs scored + runs prevented (pitching + fielding) | 9.247 | 7.358 | 8 of 12 | −0.3 |
+| Offense, fielding, pitching, separate slopes | 9.305 | 7.403 | 4 of 12 | +1.3 |
+| Pure runs, no leverage or depth credit | 9.252 | 7.356 | 8 of 12 | 0.0 |
+| Pythagorean, exponent fitted | 9.267 | 7.410 | 5 of 12 | +0.3 |
+| Pythagorean, exponent 1.83 | 9.267 | 7.394 | 5 of 12 | +0.7 |
+
+Findings:
+
+- **The only difference from WAR is the per-season runs-per-win divisor.** "Runs, one line" is
+  the WAR line without dividing by last season's runs per win (9.3–10.3). It gains 0.012 wins.
+  Its t of −1.5 is the best of seven variants, so it is what chance alone would produce; not
+  adopted.
+- **Runs scored and prevented are worth the same.** Wins per 10 runs: offense 1.31 / 1.25 / 1.21
+  and prevention 1.18 / 1.17 / 1.26 in the 2014, 2019 and 2026 fits. Both are above 1 because
+  of the compression. The order flips between fits, as it did with batting and pitching WAR.
+- **Fielding on its own slope is noise.** 2.26, 0.58 and 1.34 wins per 10 runs in the three
+  fits; RMSE worse by 0.05.
+- **Pythagorean gives no curvature.** The exponent goes to the lower bound (0.5) and the runs
+  are scaled by about 4: the fit undoes the compression and stays linear.
+- **Leverage and depth credit add nothing visible here.** Dropping them ties (9.252). They were
+  adopted on their own tests; this one cannot tell them apart.
+
+The conversion is closed: WAR, runs and Pythagorean are within 0.03 wins of each other. Don't
+re-propose.
