@@ -3,9 +3,11 @@ projected distance (hit_distance_sc). v4: air balls only (fly balls, line drives
 missing for ground balls). v5 (argument `all`): ground balls too, where it is the first bounce
 (follows launch angle, stays inside 150 feet). Same balls, classes and folds as v2.
 
-    uv run python scripts/fielding_play_model/plays_v4.py [all]
+    uv run python scripts/fielding_play_model/plays_v4.py [all | noalign]
 
-Writes data/cache/derived/fielding_plays_v4.parquet (v5 with `all`) with v2's columns, except pout_nopark;
+Writes data/cache/derived/fielding_plays_v4.parquet (v5 with `all`; with `noalign`, v4 without
+the infield and outfield alignment labels, fielding_plays_v4_noalign.parquet, to measure what
+they add) with v2's columns, except pout_nopark;
 q_nopark is v2's, carried over by ball and position (missing where v2 dropped the row).
 """
 import sys
@@ -20,7 +22,9 @@ from bucco.config import CACHE_DIR
 PITCHES_DIR = CACHE_DIR / "savant" / "pitches"
 MAX_ITER = 500
 ALL_BALLS = len(sys.argv) > 1 and sys.argv[1] == "all"
-OUT = CACHE_DIR / "derived" / f"fielding_plays_v{5 if ALL_BALLS else 4}.parquet"
+NO_ALIGN = len(sys.argv) > 1 and sys.argv[1] == "noalign"
+OUT = CACHE_DIR / "derived" / ("fielding_plays_v4_noalign.parquet" if NO_ALIGN
+                               else f"fielding_plays_v{5 if ALL_BALLS else 4}.parquet")
 OUTS = {"field_out", "force_out", "grounded_into_double_play", "double_play", "sac_fly",
         "fielders_choice_out", "fielders_choice", "sac_fly_double_play", "triple_play"}
 NOT_OUTS = {"single", "double", "triple", "field_error"}
@@ -68,6 +72,8 @@ for c in ("if_fielding_alignment", "of_fielding_alignment", "venue_id"):
     d[c + "_code"] = d[c].astype("category").cat.codes      # -1 for missing
 BASE = ["launch_speed", "launch_angle", "spray", "lefty", "if_fielding_alignment_code",
         "of_fielding_alignment_code", "season", "sprint_speed", "r1", "r2", "r3", "outs"]
+if NO_ALIGN:
+    BASE = [f for f in BASE if "alignment" not in f]
 SPECS = {"q_park": [*BASE, "venue_id_code", "dist_air"]}
 CATEGORICAL = {"if_fielding_alignment_code", "of_fielding_alignment_code", "venue_id_code"}
 

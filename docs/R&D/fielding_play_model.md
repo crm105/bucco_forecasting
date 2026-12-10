@@ -662,3 +662,29 @@ what the play measure sees. A plausible mechanism: something persistent within a
 across seasons is in the play measure, such as team positioning or the staff's contact, which
 the ball model does not see (it has no fielder starting positions). Test: compare the year-to-
 year drop for players who change teams with those who stay.
+
+## Alignment labels: what they add (2026-12-09)
+
+No public per-play data gives where fielders stood: the MLB live feed (`feed/live`) has the
+fielders by position (which Statcast's `fielder_2`–`fielder_9` already give), putout and assist
+credits, and where the ball was fielded, but no starting positions or shift flags. The coarse
+Statcast labels (`if_fielding_alignment`: Standard 65%, Infield shade 25%, Strategic 10% of 2025
+balls in play; `of_fielding_alignment`: Standard 96%, Strategic 4%) have been ball-model
+features since v2. To measure what they add, `plays_v4.py noalign` refits v4 without them
+(`fielding_plays_v4_noalign.parquet`); `stability.py` is the year-to-year check.
+
+| | v4 without labels | v4 |
+| --- | --- | --- |
+| Ball-model log loss | 0.507 | **0.487** |
+| Infield reliability | 0.386 | **0.420** |
+| Infield vs Statcast / DRS (same season) | 0.498 / 0.725 | **0.502 / 0.737** |
+| Infield year to year | 0.339 | **0.362** |
+| Infield projection vs Statcast / DRS next season | 0.288 / 0.381 | **0.295 / 0.391** |
+| Outfield reliability | 0.480 | 0.481 |
+| Outfield year to year | 0.341 | 0.347 |
+| Outfield projection vs Statcast / DRS next season | 0.456 / 0.375 | 0.455 / 0.375 |
+
+The labels help the infield modestly (most at second and short, where shades and shifts move
+fielders) and do nothing in the outfield, where nearly every ball is "Standard". They were
+already in, so nothing changes. They do not close the stability gap: the infield play measure
+is 0.36 year to year against DRS's 0.46.
