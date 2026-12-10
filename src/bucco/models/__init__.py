@@ -2,7 +2,10 @@
 
 from bucco.models.base import SeasonForecaster
 from bucco.models.depth_chart_model import DepthChartModel, PlayerData
-from bucco.models.ml.projections import make_ml_il_sim_depth_model
+from bucco.models.ml.projections import (
+    make_ml_il_sim_depth_drs_parts_model,
+    make_ml_il_sim_depth_model,
+)
 from bucco.models.naive import ConstantModel, PersistenceModel
 from bucco.models.player_inputs import make_steamer_optimized_model
 
@@ -14,6 +17,8 @@ REGISTRY = {
     "last_year": PersistenceModel,
     "steamer_optimized": make_steamer_optimized_model,
     "ml_il_sim_depth": make_ml_il_sim_depth_model,
+    # candidate: DRS with its double-play and arm runs (branch drs-parts)
+    "ml_il_sim_depth_drs_parts": make_ml_il_sim_depth_drs_parts_model,
 }
 
 # The model we stand behind: the default for `bucco report`, `bucco outlook` and `bucco
