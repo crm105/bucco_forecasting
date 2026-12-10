@@ -37,19 +37,69 @@ replacement level at 0 WAR (`RESERVE_PA` = 0).
   of `org_hit`: batting +0.67 (t 1.7), pitching +0.72 (t 3.1). Minor-league hitters cannot
   make a team's pitchers beat their projections.
 
-So `org_hit` marks organizations whose whole roster beats its projection. That matches the
-team-shared compression in calibration.md and the staff effect (staff_effect.md). Candidate
-mechanisms, not yet separated:
-1. **Trade capital.** A deep farm system buys help at the deadline. Test: WAR from players
-   acquired in-season from other organizations, batting and pitching, against `org_hit`.
-2. **Organization quality.** Good scouting and player development show up both in the farm and
-   in players beating their projections. Test: Opening Day players' WAR against projection,
-   against `org_hit`.
-3. **Young players.** Farm-rich teams carry more young hitters, whom the frontier
-   under-projects (+1.1 runs per 600 for 25 and under; steamer_comparison.md). Test: `org_hit`
-   with the 40-man's age mix held fixed.
+So `org_hit` marks organizations whose rosters beat their projections. That matches the
+team-shared compression in calibration.md and the staff effect (staff_effect.md).
 
-**Ceiling:** in sample, one term on `org_hit` takes 9.303 to about 9.224. Walk-forward it
-would be less, perhaps half. That is larger than any lead since DRS, so it is worth separating
-the mechanisms before choosing a fix. A team-level term is a post-hoc layer, allowed only if
-the effect cannot be placed in the player models.
+## Which mechanism (2026-12-09)
+
+Each team's actual WAR, batting and pitching separately, was split into parts and each part
+regressed on `org_hit` (390 team-seasons, 2012–26 without 2020–21, season-clustered t;
+`docs/R&D/scripts/org_mech.py`). The parts:
+
+* Opening Day 40-man players' rate against projection: actual time × (actual − projected WAR
+  rate). Split into 25-and-under and 26+, and re-weighted by projected time to remove in-season
+  selection.
+* Their playing time against projection: (actual − projected time) × projected rate.
+* Call-ups from the team's own minor-league depth.
+* Everyone else who joined: trades, waivers, free agents.
+
+**Team WAR per sd of `org_hit`, by part**
+
+| Part | Batting | Pitching |
+| --- | --- | --- |
+| Opening Day players, 26+, rate vs projection | **+0.47 (t 1.5)** | **+0.49 (t 2.5)** |
+| ... re-weighted by projected time | +0.43 (t 1.4) | +0.45 (t 3.0) |
+| Opening Day players, 25 and under, rate vs projection | −0.03 (t −0.2) | +0.05 (t 0.6) |
+| Opening Day players, playing time vs projection | +0.01 (t 0.1) | +0.13 (t 1.6) |
+| Own call-ups | +0.26 (t 2.2) | +0.09 (t 1.6) |
+| Acquired in-season | −0.08 (t −1.1) | +0.01 (t 0.2) |
+
+**Residual wins per sd of `org_hit`, adding controls one at a time** (alone: +1.21, t 2.3)
+
+| Control | `org_hit` coefficient |
+| --- | --- |
+| Acquired WAR | +1.29 (t 2.8) |
+| Call-up WAR | +0.84 (t 1.9) |
+| Young players' share of projected time | +1.17 (t 2.1) |
+| Young Opening Day players' rate vs projection | +1.18 (t 2.0) |
+| **Older Opening Day players' rate vs projection** | **+0.21 (t 0.6)** |
+
+1. **Trade capital: rejected.** Farm-rich teams get no more WAR from acquisitions. They give
+   acquired players fewer PA (−50 per sd, t −2.1) and fewer innings (−11, t −2.4), playing
+   their own call-ups instead.
+2. **Young players: rejected.** Farm-rich teams do not carry more young players (share of
+   projected time +0.003 per sd), their young players do not beat projections, and holding
+   either fixed leaves the effect.
+3. **Organization quality: supported, through veterans.** Players 26 and older on the Opening
+   Day roster beat their projected rates, in batting and in pitching. Held fixed, they absorb
+   about 80% of the effect (+1.21 to +0.21). Re-weighting by projected time barely changes
+   them, so it is real performance per PA and inning, not struggling veterans benched sooner.
+   Call-ups (real depth) are the remaining part, mostly batting (+0.26 WAR).
+4. **Not a few teams, not last season.** Dropping any one team moves the effect by at most 0.2
+   wins per sd. Last season's outperformance or miss adds nothing and leaves it unchanged.
+   `org_hit` correlates only 0.28 with itself year to year. It is all in 2019–26: Opening Day
+   rates batting +0.86 (t 2.3), pitching +0.82 (t 3.2); 2012–18 about 0.
+
+**Reading.** Organizations whose minor-league hitters project well (by our off-roster rates)
+also get more from their established players than we project, since 2019. That fits player
+development: pitch design and swing changes, the era of team "pitching labs". A strong farm
+system is a visible trace of it. Why minor-league *hitting* depth marks it and minor-league
+pitching depth does not is open.
+
+**What a fix would be.** A team-context input in the player rate models: the player's Opening
+Day organization's minor-league hitting depth, for hitters and pitchers. It is a per-player
+input the trees can use, so it is not a post-hoc layer. Two cautions from the staff inputs:
+`org_hit` is built from the learned models' off-roster rates, so it needs a rebuildable source
+(no frozen first stage); a projection-free version from minor-league stats (the organization's
+hitters' rates against level and age) avoids that. Ceiling: about 0.08 wins in sample, less
+walk-forward.
