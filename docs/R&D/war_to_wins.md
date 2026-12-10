@@ -77,5 +77,20 @@ Findings:
 - **Leverage and depth credit add nothing visible here.** Dropping them ties (9.252). They were
   adopted on their own tests; this one cannot tell them apart.
 
+**Is last season's runs per win the noise? No.** League runs per win (2006–26 without 2020) has
+sd 0.34; last season's value misses this season's by 0.30 RMS (about 3%; corr 0.57), better
+than the mean of all earlier seasons (0.37). The same runs were fitted with three divisors
+(`docs/R&D/scripts/rpw_check.py`):
+
+| Divisor of team runs | RMSE | Seasons better than last season's | t |
+| --- | --- | --- | --- |
+| Last season's runs per win (production WAR) | 9.252 | | |
+| None (one constant) | 9.240 | 10 of 12 | −1.5 |
+| This season's actual runs per win (oracle, unknowable) | 9.244 | 8 of 12 | −0.5 |
+
+Even knowing the target season's runs per win exactly does not beat dropping the divisor, so the
+divisor's error is not what the runs line gains on. A 3% slope error on a team 10 WAR from
+average is 0.3 wins, small against a 9-win miss. The 0.012 is noise.
+
 The conversion is closed: WAR, runs and Pythagorean are within 0.03 wins of each other. Don't
 re-propose.
