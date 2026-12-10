@@ -9,11 +9,12 @@
   From 2016 a batter's WAR includes his measured fielding over the season's runs per win, split
   like the rest: for non-catchers the mean of Statcast fielding run value (stg_savant__fielding)
   and Defensive Runs Saved (stg_bref__fielding, centered on the league's runs per PA that season),
-  the two measures our projection blends; for catchers Statcast's alone (it has framing,
-  Baseball-Reference's DRS does not). A catcher played at least half his games in the field at
-  catcher that season. A missing measure counts 0; with neither, fielding_runs is null. Before
-  2016 there is no measured fielding (fielding_runs is null) and WAR is offense plus positional
-  adjustment only.
+  the two measures our projection blends. DRS here is Baseball-Reference's total plus its
+  double-play and outfield-arm parts, which the total leaves out and Statcast's includes. For
+  catchers Statcast's alone (it has framing, Baseball-Reference's DRS does not). A catcher played
+  at least half his games in the field at catcher that season. A missing measure counts 0; with
+  neither, fielding_runs is null. Before 2016 there is no measured fielding (fielding_runs is
+  null) and WAR is offense plus positional adjustment only.
 #}
 
 with fielding as (
@@ -43,7 +44,8 @@ catchers as (
 
 drs_league as (
 
-    select b.season, sum(coalesce(d.drs_runs, 0)) / sum(b.pa) as drs_per_pa
+    select b.season, sum(coalesce(d.drs_runs, 0) + coalesce(d.drs_infield_runs, 0)
+                         + coalesce(d.drs_outfield_runs, 0)) / sum(b.pa) as drs_per_pa
     from {{ ref('player_batting_seasons') }} as b
     left join {{ ref('stg_bref__fielding') }} as d
         on d.season = b.season and d.mlbam_id = b.mlbam_id
@@ -62,7 +64,8 @@ measured as (
             when f.fielding_runs is null and d.drs_runs is null then null
             when coalesce(c.is_catcher, false) then coalesce(f.fielding_runs, 0)
             else (coalesce(f.fielding_runs, 0)
-                  + coalesce(d.drs_runs, 0) - b.pa * coalesce(dl.drs_per_pa, 0)) / 2
+                  + coalesce(d.drs_runs, 0) + coalesce(d.drs_infield_runs, 0)
+                  + coalesce(d.drs_outfield_runs, 0) - b.pa * coalesce(dl.drs_per_pa, 0)) / 2
         end                                                                    as fielding_runs
     from {{ ref('player_batting_seasons') }} as b
     left join {{ ref('stg_savant__fielding') }} as f
