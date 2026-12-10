@@ -2,7 +2,10 @@
 
 **Status: none of the three layers measurably helps the forecast. Leaving each one out ties
 the frontier on wins, players and team WAR. All three earlier gains were noise, and on the
-current models the signs have flipped. Decision on what to remove is pending.**
+current models the signs have flipped. Adopted 2026-12-10: the forecast counts hitters at their
+learned PA (`PlayerData(batting_pa="learned")`). The lineup optimizer still runs in the draws
+and feeds the outlook's lineups and free-agent values. The injury simulation and depth credit
+stay for now.**
 
 Question: does the frontier (`ml_il_sim_depth`, 9.303 wins RMSE) gain anything from the
 injured-list simulation, the lineup optimizer and the depth credit? Each was adopted on an older
@@ -107,3 +110,37 @@ the fitted line's residual sd, and only the mean lineups (`sim_allocations`) rea
 Ceiling, as expected ([ml_playing_time.md](ml_playing_time.md)): with perfect rates, the
 playing-time error left in team WAR is about 4.6, against 7.9 with perfect playing time. Team
 error is mostly rate error, and none of these layers touches rates.
+
+## Adopted: learned PA in the forecast (2026-12-10)
+
+`ml_il_sim_depth` now takes team batting WAR from each listed hitter's learned PA and projected
+WAR (`batting_pa="learned"`). Production backtest 9.303 → **9.289** (MAE 7.419 → 7.397),
+identical to `abl_no_lineup`. 2027: Pirates 80.1 → 79.8. The draws still run the lineup
+optimizer, so compute is unchanged; its mean lineups (`sim_allocations`) are what the outlook
+shows by position, and the outlook's free-agent gains still come from re-optimizing the lineup.
+Because of this, the outlook's batting total by position is the optimizer's and no longer adds
+up to the forecast's batting WAR.
+
+Why the optimizer had nothing to add. Its PA are capped at each hitter's drawn learned PA, so
+it can only take PA away, and it does so from weak hitters. By projected WAR per 600 (2012–26
+without 2020), mean PA:
+
+| Projected WAR/600 | Hitters | Learned | Optimizer | Actual |
+| --- | --- | --- | --- | --- |
+| below 0 | 384 | 146 | 24 | 130 |
+| 0–1 | 2,027 | 198 | 164 | 193 |
+| 1–2 | 2,848 | 270 | 262 | 271 |
+| 2–3 | 1,587 | 390 | 385 | 400 |
+| 3+ | 955 | 512 | 508 | 521 |
+
+Learned PA are unbiased in every group: the PA model already sees roster competition (rank on
+the team and at the position, `hitters.CONTEXT`). The optimizer's cut PA go to a free
+replacement-level player (about 1,045 PA a team, sd 448). Hitters projected below replacement
+actually produced +0.21 WAR/600, about replacement, so the cuts barely change value. The
+optimizer's net team adjustment (sd 0.54 WAR) is uncorrelated with the learned model's batting
+misses (−0.02).
+
+Ceiling checks on what could replace it:
+* **Open PA at a fill-in rate.** Team budget minus listed learned PA, against the batting miss:
+  corr 0.07, +0.7 WAR per 600 open PA, 8 of 14 seasons positive. At most 0.017 WAR of batting
+  RMSE in sample (6.133 → 6.116). No room.

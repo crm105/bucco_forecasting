@@ -17,7 +17,9 @@ Every player on an Opening Day 40-man roster from FIRST_SEASON gets:
   optimizer's start penalty fitted on earlier seasons (bucco.models.innings).
 
 `load_ml_data` runs them through the lineup and staff optimizers over learned injured-list
-draws (bucco.models.ml.injuries) for the frontier, ml_il_sim_depth.
+draws (bucco.models.ml.injuries) for the frontier, ml_il_sim_depth. Team pitching comes from the
+staff optimizer over the draws; team batting from each batter's learned PA as given (the lineup
+optimizer's lineups are kept for the outlook only; docs/R&D/frontier_ablations.md).
 
 Players on no preseason roster get the same rates (the learned rate models cover everyone with a
 history) and no playing time: they stay out of the forecast and are scored by `bucco evaluate`
@@ -241,7 +243,8 @@ def load_ml_data(injury_sims: int, path=DUCKDB_PATH, drs_weight: float | None = 
     Opening Day 40-man roster, international signings' first season from their contracts
     (bucco.models.ml.international), both optimizers re-run over the learned injured-list draws
     (`injury_sims` per team-season), each batter capped at his drawn PA anchor, aging hitters
-    credited at DH, reliever leverage, each team's replacement-level innings valued by its
+    credited at DH, reliever leverage; team batting WAR is the batters' own learned PA and WAR
+    (`batting_pa="learned"`: the lineup optimizer's mean lineups only feed the outlook), each team's replacement-level innings valued by its
     organization's projected depth (bucco.models.depth_credit); anyone a roster move puts on a
     team gets learned playing time there (`placed_predictions`); rates for players on no roster
     (`off_roster_rates`). Non-catchers' fielding is half Statcast, half Defensive Runs Saved
@@ -272,7 +275,8 @@ def load_ml_data(injury_sims: int, path=DUCKDB_PATH, drs_weight: float | None = 
                       injury_sims=injury_sims, leverage=so.LEVERAGE,
                       injury_probs=injuries.load_predictions(injuries.PREDICTIONS_OWN),
                       sim_cap=1.0, rates=rates,
-                      depth_credit=depth_credit.credit(rates["pitching"], path))
+                      depth_credit=depth_credit.credit(rates["pitching"], path),
+                      batting_pa="learned")
 
 
 def make_ml_il_sim_depth_model():

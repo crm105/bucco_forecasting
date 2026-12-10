@@ -176,3 +176,45 @@ def test_the_runs_line_falls_back_to_one_win_per_war():
     model = DepthChartModel(_data(), in_runs=True)
     model.fit(_history(seasons=(2021,)))
     assert not model.fitted_runs and model.slope == pytest.approx(THEORY_SLOPE)
+
+
+def test_batting_pa_must_be_optimized_or_learned():
+    data = _data()
+    with pytest.raises(ValueError, match="batting_pa"):
+        PlayerData(data.batters, data.pitchers, data.positions, batting_pa="given")
+
+
+def test_learned_batting_counts_each_batter_at_his_own_pa(monkeypatch):
+    from bucco.models import injury_sim
+
+    data = _data()
+    probs = pd.DataFrame([{"season": 2023, "mlbam_id": i, "kind": k,
+                           **{f"p{j}": 1.0 if j == 0 else 0.0 for j in range(6)}}
+                          for k, f in (("batter", data.batters), ("pitcher", data.pitchers))
+                          for i in f.loc[f["season"] == 2023, "mlbam_id"]])
+    pitchers = data.pitchers.assign(start_share=1.0, age=28, runs=0.0)
+    data.batters["age"] = 28
+
+    def fake(bat, pit, rep, rpw, **kw):
+        teams = pd.DataFrame({"team_id": [1, 2], "bat": [99.0, 99.0], "pit": [5.0, 3.0],
+                              "sd": [1.0, 1.0]})
+        batting = pd.DataFrame({"team_id": [1, 2], "mlbam_id": [-1, -1],
+                                "player_name": "rep", "position": "DH", "pa": [1.0, 1.0],
+                                "war": [99.0, 99.0]})
+        pitching = pd.DataFrame({"team_id": [1, 2], "mlbam_id": [-1, -1],
+                                 "player_name": "rep", "pool": "RP", "ip": [1.0, 1.0],
+                                 "war": [5.0, 3.0]})
+        return teams, {"batting": batting, "pitching": pitching}
+
+    monkeypatch.setattr(injury_sim, "simulate_season", fake)
+    learned = PlayerData(data.batters, pitchers, data.positions, injury_sims=2,
+                         injury_probs=probs, batting_pa="learned")
+    parts = learned.team_war_parts(2023)
+    own = data.batters[data.batters["season"] == 2023].groupby("team_id")["war"].sum()
+    assert parts["batting"].to_dict() == pytest.approx(own.to_dict())
+    assert parts["pitching"].to_dict() == {1: 5.0, 2: 3.0}
+    alloc = learned.player_allocations(2023)["batting"]
+    assert alloc["pa"].sum() == pytest.approx(data.batters.loc[
+        data.batters["season"] == 2023, "pa"].sum())
+    # the optimizer's lineups stay for the outlook
+    assert learned.sim_allocations[(2023, None)]["batting"]["war"].sum() == pytest.approx(198.0)

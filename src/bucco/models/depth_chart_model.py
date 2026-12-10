@@ -100,6 +100,10 @@ class PlayerData:
     depth_credit: WAR per replacement-level pitching inning by season and team_id
     (bucco.models.depth_credit.credit: season, team_id, war_per_ip), credited to each team's
     placeholder innings in the draws; None: they stay at 0 WAR.
+    batting_pa: with injury draws, "optimized" (team batting WAR from the lineup optimizer's
+    mean over the draws) or "learned" (each listed batter at his own projected PA and WAR, as
+    the projections give them; the draws still run the lineup optimizer, whose mean lineups stay
+    in `sim_allocations` for the outlook). docs/R&D/frontier_ablations.md.
     """
 
     def __init__(self, batters: pd.DataFrame, pitchers: pd.DataFrame,
@@ -111,7 +115,8 @@ class PlayerData:
                  injury_probs: pd.DataFrame | None = None,
                  sim_cap: float | None = None,
                  rates: dict[str, pd.DataFrame] | None = None,
-                 depth_credit: pd.DataFrame | None = None) -> None:
+                 depth_credit: pd.DataFrame | None = None,
+                 batting_pa: str = "optimized") -> None:
         if injury_sims and injury_probs is None:
             raise ValueError("injury draws need each player's injured-list probabilities")
         self.source = source
@@ -125,6 +130,9 @@ class PlayerData:
         self.sim_cap = sim_cap
         self.rates = rates or {}
         self.depth_credit = depth_credit
+        if batting_pa not in ("optimized", "learned"):
+            raise ValueError(f"batting_pa must be 'optimized' or 'learned', not {batting_pa!r}")
+        self.batting_pa = batting_pa
         self.sim_sd: dict[int, pd.Series] = {}     # team WAR sd over injury draws, by season
         # mean playing time by position (batting) and pool (pitching) over the injury draws
         self.sim_allocations: dict[tuple[int, date | None], dict[str, pd.DataFrame]] = {}
@@ -259,12 +267,15 @@ class PlayerData:
         pit = res["pit"]
         if self.depth_credit is not None:
             pitching, pit = depth_credit.apply(pitching, pit, self.depth_credit, season)
-        self._players[(season, as_of)] = {
-            "batting": players["batting"].groupby(["team_id", "mlbam_id"], as_index=False)
-            [["pa", "war"]].sum(),
-            "pitching": pitching}
-        self._parts[(season, as_of)] = pd.DataFrame({"batting": res["bat"], "pitching": pit})
-        return res["bat"] + pit
+        batting = players["batting"].groupby(["team_id", "mlbam_id"], as_index=False)[
+            ["pa", "war"]].sum()
+        bat = res["bat"]
+        if self.batting_pa == "learned":
+            batting = batters.groupby(["team_id", "mlbam_id"], as_index=False)[["pa", "war"]].sum()
+            bat = batting.groupby("team_id")["war"].sum().reindex(bat.index).fillna(0.0)
+        self._players[(season, as_of)] = {"batting": batting, "pitching": pitching}
+        self._parts[(season, as_of)] = pd.DataFrame({"batting": bat, "pitching": pit})
+        return bat + pit
 
     def _with_il_probs(self, rows: pd.DataFrame, season: int, kind: str) -> pd.DataFrame:
         """rows with injury_sim.IL_PROBS from `injury_probs` (his kind's mean if he has none).
