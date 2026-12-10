@@ -1,5 +1,8 @@
 # Is depth under-credited? Backtest residuals against roster depth (2026-12-09)
 
+**Status: depth is fully credited. The `org_hit` link below is most likely chance; its
+"organization quality" reading is retracted (see the last section). Don't build on it.**
+
 Question: are the frontier's misses (actual − forecast wins) positive for teams with more depth?
 Residuals are from the production backtest (`ml_il_sim_depth`, team-runs line, 2012–26 without
 2020, RMSE 9.303). Depth measures come from the frontier's own Opening Day projections, with no
@@ -96,10 +99,37 @@ development: pitch design and swing changes, the era of team "pitching labs". A 
 system is a visible trace of it. Why minor-league *hitting* depth marks it and minor-league
 pitching depth does not is open.
 
-**What a fix would be.** A team-context input in the player rate models: the player's Opening
+**What a fix would be (withdrawn, see the retraction below).** A team-context input in the player rate models: the player's Opening
 Day organization's minor-league hitting depth, for hitters and pitchers. It is a per-player
 input the trees can use, so it is not a post-hoc layer. Two cautions from the staff inputs:
 `org_hit` is built from the learned models' off-roster rates, so it needs a rebuildable source
 (no frozen first stage); a projection-free version from minor-league stats (the organization's
 hitters' rates against level and age) avoids that. Ceiling: about 0.08 wins in sample, less
 walk-forward.
+
+## Retraction: not organization quality, most likely chance (2026-12-09)
+
+Raised by the user: minor-league hitting projections should not predict a team's major-league
+pitching. If organizations really differed in quality, team identity would carry it.
+`docs/R&D/scripts/team_fe.py`:
+
+| Test (production residuals, 2012–26) | Result |
+| --- | --- |
+| Team's mean past miss (walk-forward) predicting this miss | +0.04 wins per win (t 0.4); 2019–26 +0.14 (t 0.6) |
+| 30 team dummies, in sample | adj R² −0.005, F p 0.57 |
+| Last season's `org_hit` predicting this miss | +0.39 (t 0.8); 2019–26 −0.41 (t −0.6) |
+| `org_hit`, shuffled within season (2,000 draws) | p 0.015 for this one test |
+
+* **The models have no team dummies.** Only roster context, where a player stands on his own
+  team. Dummies would not help: team identity explains no more of the misses than chance. That
+  agrees with the earlier lagged wins error test (corr +0.06 year to year).
+* **The organization-quality reading fails.** A lasting trait would make past misses and last
+  season's `org_hit` predictive. Neither is.
+* **The `org_hit` link is likely chance.** p 0.015 alone, but it was one of six depth measures
+  (about p 0.09 for the best of six), then sliced by era and by part.
+* **The "veterans absorb 80%" step was close to automatic.** Opening Day veterans' rate error
+  is the largest part of team error (sd 4.4 batting, 2.9 pitching WAR). Any team variable that
+  happens to correlate with the misses shows up mostly there. It was not evidence of a mechanism.
+
+No fix to build. The general point stands: depth on the 40-man and in the minor-league
+pitchers is already credited, and team identity leaves nothing to capture.
