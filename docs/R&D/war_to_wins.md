@@ -77,7 +77,7 @@ Findings:
 - **Leverage and depth credit add nothing visible here.** Dropping them ties (9.252). They were
   adopted on their own tests; this one cannot tell them apart.
 
-**Is last season's runs per win the noise? No.** League runs per win (2006–26 without 2020) has
+**Is last season's runs per win the noise? At most a little.** League runs per win (2006–26 without 2020) has
 sd 0.34; last season's value misses this season's by 0.30 RMS (about 3%; corr 0.57), better
 than the mean of all earlier seasons (0.37). The same runs were fitted with three divisors
 (`docs/R&D/scripts/rpw_check.py`):
@@ -88,9 +88,14 @@ than the mean of all earlier seasons (0.37). The same runs were fitted with thre
 | None (one constant) | 9.240 | 10 of 12 | −1.5 |
 | This season's actual runs per win (oracle, unknowable) | 9.244 | 8 of 12 | −0.5 |
 
-Even knowing the target season's runs per win exactly does not beat dropping the divisor, so the
-divisor's error is not what the runs line gains on. A 3% slope error on a team 10 WAR from
-average is 0.3 wins, small against a 9-win miss. The 0.012 is noise.
+The true divisor helps a little (0.008 wins, t −0.5), so last season's 3% miss may cost
+something. But a constant, which guesses this season's runs per win worse (0.37 against 0.30),
+does best of the three. If the divisor's accuracy were what mattered, the constant would be worst.
+The mechanism is half supported, and all three are within 0.012 wins. Runs line against the WAR
+line: one-sided sign test p 0.02 (three of the ten "better" seasons gain under 0.1), paired t
+over seasons p 0.15, over team-seasons p 0.44, best of six alternatives. A 3% slope error on a
+team 10 WAR from average is 0.3 wins, small against a 9-win miss. Not adopted: too small to
+matter and not clearly real.
 
 The conversion is closed: WAR, runs and Pythagorean are within 0.03 wins of each other. Don't
 re-propose.
