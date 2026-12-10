@@ -688,3 +688,13 @@ The labels help the infield modestly (most at second and short, where shades and
 fielders) and do nothing in the outfield, where nearly every ball is "Standard". They were
 already in, so nothing changes. They do not close the stability gap: the infield play measure
 is 0.36 year to year against DRS's 0.46.
+
+## Status: on ice (2026-12-09)
+
+Paused. Without fielder starting positions (none public per play), positioning is an omitted
+variable the ball model cannot separate from range: credit for a well-positioned fielder, or
+a team's positioning, lands on the player. The coarse alignment labels recover only a little,
+and the measure stays the least stable year to year (0.36 against Statcast 0.53, DRS 0.43). The
+measure as it stands is v4rda. Open, outside this work: production's DRS half lacks DRS's
+double-play and arm parts (adding them beat production on every yardstick in
+`cross_yardstick.py`); the candidate `ml_il_sim_depth_play` is registered on this branch only.
