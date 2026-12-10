@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 748" width="1000" height="748" role="img" aria-label="Production pipeline of the bucco forecasting model">
+<style>
+  .flow { stroke-dasharray: 3 13; animation: flow 1.1s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -16; } }
+  .pulse { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .flow, .pulse { animation: none; } }
+</style>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7"
+          orient="auto-start-reverse"><path d="M1,1.5 L9,5 L1,8.5 z" fill="#4b5360"/></marker>
+  <filter id="shadow" x="-10%" y="-10%" width="120%" height="140%">
+    <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#000"
+                  flood-opacity="0.0"/>
+  </filter>
+  <linearGradient id="gold" x1="0" x2="1" y1="0" y2="0">
+    <stop offset="0" stop-color="#fdb827"/><stop offset="1" stop-color="#f5a300"/>
+  </linearGradient>
+</defs>
+<rect x="0.5" y="0.5" width="999" height="747" rx="18" fill="#0f1217" stroke="#262b33"/>
+<rect x="32" y="24" width="6" height="22" rx="3" fill="url(#gold)"/>
+<text x="48.0" y="41.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#f1ede4" text-anchor="start">Production pipeline</text>
+<text x="218.0" y="41.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="500" fill="#8b867b" text-anchor="start">ml_il_sim_depth</text>
+<text x="968.0" y="41.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#8b867b" text-anchor="end">Every MLB team · backtest 2012–26: 9.30 wins RMSE · Steamer 9.58</text>
+<rect x="16" y="64.0" width="968" height="128.0" rx="14" fill="#151a21"/>
+<g transform="translate(42 128.0) rotate(-90)"><text x="0.0" y="0.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#fdb827" text-anchor="middle" letter-spacing="1.6">DATA</text></g>
+<rect x="16" y="236.0" width="968" height="128.0" rx="14" fill="#151a21"/>
+<g transform="translate(42 300.0) rotate(-90)"><text x="0.0" y="0.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#fdb827" text-anchor="middle" letter-spacing="1.6">PLAYER MODELS</text></g>
+<rect x="16" y="408.0" width="968" height="128.0" rx="14" fill="#151a21"/>
+<g transform="translate(42 472.0) rotate(-90)"><text x="0.0" y="0.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#fdb827" text-anchor="middle" letter-spacing="1.6">TEAM FORECAST</text></g>
+<rect x="16" y="580.0" width="968" height="128.0" rx="14" fill="#151a21"/>
+<g transform="translate(42 644.0) rotate(-90)"><text x="0.0" y="0.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#fdb827" text-anchor="middle" letter-spacing="1.6">OUTPUTS</text></g>
+<text x="32.0" y="732.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#8b867b" text-anchor="start">Player models are fitted walk-forward: each season is predicted only from earlier ones  ·  50 injured-list draws per team-season</text>
+<path d="M226.6,128.0 L246.6,128.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M412.2,128.0 L432.2,128.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M597.8,128.0 L617.8,128.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M783.4,128.0 L803.4,128.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M334.3,472.0 L378.3,472.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M651.7,472.0 L695.7,472.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M887.2,177.0 L887.2,204.0 Q887.2,214.0 877.2,214.0 L175.0,214.0 Q165.0,214.0 165.0,224.0 L165.0,249.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M399.0,214.0 L399.0,249.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M633.0,214.0 L633.0,249.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M867.0,214.0 L867.0,249.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M867.0,349.0 L867.0,376.0 Q867.0,386.0 857.0,386.0 L208.7,386.0 Q198.7,386.0 198.7,396.0 L198.7,421.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M165.0,349.0 L165.0,376.0 Q165.0,386.0 175.0,386.0 L198.7,386.0" fill="none" stroke="#4b5360" stroke-width="1.6"/>
+<path d="M399.0,349.0 L399.0,386.0" fill="none" stroke="#4b5360" stroke-width="1.6"/>
+<path d="M633.0,349.0 L633.0,386.0" fill="none" stroke="#4b5360" stroke-width="1.6"/>
+<path d="M833.3,521.0 L833.3,548.0 Q833.3,558.0 823.3,558.0 L208.7,558.0 Q198.7,558.0 198.7,568.0 L198.7,593.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M833.3,558.0 L833.3,593.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M334.3,644.0 L378.3,644.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path d="M697.7,644.0 L653.7,644.0" fill="none" stroke="#4b5360" stroke-width="1.6" marker-end="url(#arrow)"/>
+<path class="flow" d="M226.6,128.0 L246.6,128.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M412.2,128.0 L432.2,128.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M597.8,128.0 L617.8,128.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M783.4,128.0 L803.4,128.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M334.3,472.0 L378.3,472.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M651.7,472.0 L695.7,472.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M887.2,177.0 L887.2,204.0 Q887.2,214.0 877.2,214.0 L175.0,214.0 Q165.0,214.0 165.0,224.0 L165.0,249.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M399.0,214.0 L399.0,249.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M633.0,214.0 L633.0,249.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M867.0,214.0 L867.0,249.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M867.0,349.0 L867.0,376.0 Q867.0,386.0 857.0,386.0 L208.7,386.0 Q198.7,386.0 198.7,396.0 L198.7,421.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M165.0,349.0 L165.0,376.0 Q165.0,386.0 175.0,386.0 L198.7,386.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M399.0,349.0 L399.0,386.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M633.0,349.0 L633.0,386.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M833.3,521.0 L833.3,548.0 Q833.3,558.0 823.3,558.0 L208.7,558.0 Q198.7,558.0 198.7,568.0 L198.7,593.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M833.3,558.0 L833.3,593.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M334.3,644.0 L378.3,644.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<path class="flow" d="M697.7,644.0 L653.7,644.0" fill="none" stroke="#fdb827" stroke-width="2.2" stroke-linecap="round"/>
+<rect x="64.0" y="80.0" width="161.6" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="78.0" y="105.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Sources</text>
+<text x="78.0" y="126.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">MLB Stats API, Savant,</text>
+<text x="78.0" y="142.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">Baseball-Reference,</text>
+<text x="78.0" y="158.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">FanGraphs downloads</text>
+<rect x="249.6" y="80.0" width="161.6" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="263.6" y="105.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Extract</text>
+<rect x="263.6" y="114.0" width="98.6" height="18" rx="5" fill="#272d37"/>
+<text x="270.6" y="127.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#d8d2c4" text-anchor="start">bucco extract</text>
+<text x="263.6" y="147.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">raw Parquet, data/cache</text>
+<rect x="435.2" y="80.0" width="161.6" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="449.2" y="105.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">dbt staging</text>
+<rect x="449.2" y="114.0" width="85.6" height="18" rx="5" fill="#272d37"/>
+<text x="456.2" y="127.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#d8d2c4" text-anchor="start">bucco build</text>
+<text x="449.2" y="147.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">one table per source</text>
+<rect x="620.8" y="80.0" width="161.6" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="634.8" y="105.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">dbt intermediate</text>
+<text x="634.8" y="126.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">player &amp; team seasons,</text>
+<text x="634.8" y="142.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">IL stints, parks</text>
+<rect x="806.4" y="80.0" width="161.6" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="820.4" y="105.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">dbt marts</text>
+<text x="820.4" y="126.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">ML features, parks,</text>
+<text x="820.4" y="142.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">org depth, schedule</text>
+<rect x="64.0" y="252.0" width="202.0" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="78.0" y="277.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Rate models</text>
+<text x="78.0" y="298.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">hitter offense runs per 600,</text>
+<text x="78.0" y="314.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">pitcher FIP-based runs,</text>
+<text x="78.0" y="330.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">pitch-parts grades</text>
+<rect x="298.0" y="252.0" width="202.0" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="312.0" y="277.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Playing time</text>
+<text x="312.0" y="298.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">learned PA and innings;</text>
+<text x="312.0" y="314.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">international signings</text>
+<text x="312.0" y="330.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">from their contracts</text>
+<rect x="532.0" y="252.0" width="202.0" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="546.0" y="277.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Injured list</text>
+<text x="546.0" y="298.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">chance of IL days in</text>
+<text x="546.0" y="314.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">each range, for hitters</text>
+<text x="546.0" y="330.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">and pitchers</text>
+<rect x="766.0" y="252.0" width="202.0" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="780.0" y="277.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Defense</text>
+<text x="780.0" y="298.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">positional adjustment;</text>
+<text x="780.0" y="314.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">half Statcast, half DRS</text>
+<text x="780.0" y="330.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">(catchers: Statcast)</text>
+<rect x="64.0" y="424.0" width="269.3" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="78.0" y="449.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Injured-list simulation</text>
+<text x="78.0" y="470.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">draw each player&#x27;s IL time;</text>
+<text x="78.0" y="486.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">lineup and staff optimizers</text>
+<text x="78.0" y="502.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">re-run in every draw</text>
+<rect x="381.3" y="424.0" width="269.3" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="395.3" y="449.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Depth credit</text>
+<text x="395.3" y="470.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">innings no rostered pitcher</text>
+<text x="395.3" y="486.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">covers, valued by the</text>
+<text x="395.3" y="502.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">organization&#x27;s depth</text>
+<rect x="698.7" y="424.0" width="269.3" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="712.7" y="449.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Team runs to wins</text>
+<text x="712.7" y="470.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">win% from team runs, line</text>
+<text x="712.7" y="486.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">fitted on earlier seasons;</text>
+<text x="712.7" y="502.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">strength of schedule</text>
+<rect x="64.0" y="596.0" width="269.3" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="78.0" y="621.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Backtest</text>
+<rect x="78.0" y="630.0" width="105.1" height="18" rx="5" fill="#272d37"/>
+<text x="85.0" y="643.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#d8d2c4" text-anchor="start">bucco backtest</text>
+<text x="78.0" y="663.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">every team, 2012–26</text>
+<rect class="pulse" x="201.3" y="608.0" width="120.0" height="22" rx="11" fill="url(#gold)"/>
+<text x="261.3" y="623.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#16140f" text-anchor="middle">9.30 wins RMSE</text>
+<rect x="381.3" y="596.0" width="269.3" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="395.3" y="621.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Report &amp; outlook</text>
+<rect x="395.3" y="630.0" width="157.2" height="18" rx="5" fill="#272d37"/>
+<text x="402.3" y="643.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#d8d2c4" text-anchor="start">bucco report · outlook</text>
+<text x="395.3" y="663.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">league report, Pirates</text>
+<text x="395.3" y="679.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">outlook: HTML in reports/</text>
+<rect x="698.7" y="596.0" width="269.3" height="96" rx="12" fill="#1b2029" stroke="#30374399" filter="url(#shadow)"/>
+<text x="712.7" y="621.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="650" fill="#f1ede4" text-anchor="start">Forecast</text>
+<rect x="712.7" y="630.0" width="105.1" height="18" rx="5" fill="#272d37"/>
+<text x="719.7" y="643.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#d8d2c4" text-anchor="start">bucco forecast</text>
+<text x="712.7" y="663.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">upcoming season,</text>
+<text x="712.7" y="679.0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="400" fill="#a8a296" text-anchor="start">saved by as-of date</text>
+</svg>

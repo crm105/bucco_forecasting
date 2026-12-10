@@ -8,35 +8,12 @@ The project started out predicting the outcome of individual Pirates games; that
 
 The production model, `ml_il_sim_depth`, runs from raw data to the report like this:
 
-```mermaid
-flowchart TD
-    src["MLB Stats API, Baseball Savant,<br/>Baseball-Reference, FanGraphs<br/>projection downloads"]
-    ext["bucco extract<br/>raw Parquet in data/cache"]
-    stg["dbt staging<br/>one cleaned table per source"]
-    int["dbt intermediate<br/>player and team seasons, IL stints, parks"]
-    marts["dbt marts<br/>ML feature tables, park factors,<br/>org depth, team seasons, schedule"]
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/pipeline-dark.svg">
+  <img alt="Production pipeline: data (sources, extract, dbt staging, intermediate, marts) feeds the player models (rate, playing time, injured list, defense), which feed the team forecast (injured-list simulation, depth credit, team runs to wins), which feeds the outputs (backtest, report and outlook, forecast)." src="docs/img/pipeline-light.svg">
+</picture>
 
-    rate["Rate models<br/>hitter offense, pitcher FIP-based runs"]
-    pt["Playing-time models<br/>PA and innings; international<br/>signings from their contracts"]
-    il["Injured-list model<br/>chance of IL days in each range"]
-    fld["Defense<br/>positional adjustment, outside Def,<br/>half Statcast, half DRS fielding"]
-
-    sim["Injured-list simulation<br/>lineup and staff optimizers<br/>re-run in each draw"]
-    depth["Depth credit<br/>replacement innings valued<br/>by org depth"]
-    wins["Team runs to wins<br/>line fitted on earlier seasons,<br/>strength of schedule"]
-
-    bt["bucco backtest / evaluate<br/>every team, 2012 to 2026"]
-    fc["bucco forecast<br/>upcoming season, saved by as-of date"]
-    rep["bucco report / bucco outlook<br/>HTML pages in reports/"]
-
-    src --> ext --> stg --> int --> marts
-    marts --> rate & pt & il & fld
-    rate & pt & il & fld --> sim
-    sim --> depth --> wins
-    wins --> bt & fc
-    bt --> rep
-    fc --> rep
-```
+<sub>Drawn by <code>scripts/pipeline_diagram.py</code>; edit it and re-run when the pipeline changes.</sub>
 
 - **Extract and build:** `bucco extract` downloads each source unchanged; `bucco build` runs dbt, which cleans each source (staging), joins players, teams and seasons (intermediate) and writes the tables the models read (marts).
 - **Player models:** `bucco fit-ml` fits learned models walk-forward, so each season is predicted only from earlier ones: a rate and a playing-time model for hitters and for pitchers, and an injured-list model for both. International signings' first season comes from their contracts. Defense comes from each player's positions, outside projections and his fielding record: for non-catchers half Statcast fielding run value and half Defensive Runs Saved, for catchers Statcast alone (it includes framing).
